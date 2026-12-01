@@ -126,7 +126,8 @@ class SecurityRulesIntegrationTest {
         LoginMember member = new LoginMember(1L, role.name().toLowerCase() + "@example.com", role, null);
         return authentication(UsernamePasswordAuthenticationToken.authenticated(member, null, member.getAuthorities()));
     }
-        @Test
+    
+    @Test
     void health는_기본으로_자세한_정보를_숨긴다() throws Exception {
         String body = mockMvc.perform(get("/actuator/health"))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
