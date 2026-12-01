@@ -29,7 +29,7 @@ spring:
     properties:
       hibernate:
         format_sql: true
-    show-sql: true
+    show-sql: ${JPA_SHOW_SQL:false}
   batch:
     job:
       # 웹 앱에서는 Job을 자동 실행하지 않는다. batch 프로필에서만 켠다 (ADR 006)
@@ -53,7 +53,7 @@ management:
         include: health
   endpoint:
     health:
-      show-details: always
+      show-details: ${HEALTH_SHOW_DETAILS:never}
 dreamapt:
   docs:
     # 관리 API 문서(admin 그룹) 생성 여부. 로컬 프로필에서만 true.
@@ -99,6 +99,12 @@ spring:
   config:
     activate:
       on-profile: local
+  jpa:
+    show-sql: true
+management:
+  endpoint:
+    health:
+      show-details: always
 server:
   servlet:
     session:
