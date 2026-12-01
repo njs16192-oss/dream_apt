@@ -3,10 +3,12 @@ package com.dreamapt.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 import java.nio.charset.StandardCharsets;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -123,5 +125,14 @@ class SecurityRulesIntegrationTest {
     private static RequestPostProcessor loginAs(MemberRole role) {
         LoginMember member = new LoginMember(1L, role.name().toLowerCase() + "@example.com", role, null);
         return authentication(UsernamePasswordAuthenticationToken.authenticated(member, null, member.getAuthorities()));
+    }
+    
+    @Test
+    void health는_기본으로_자세한_정보를_숨긴다() throws Exception {
+        String body = mockMvc.perform(get("/actuator/health"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(body).contains("\"status\":\"UP\"");
+        assertThat(body).doesNotContain("components");
     }
 }
