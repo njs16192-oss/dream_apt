@@ -1,0 +1,186 @@
+# 012. 배포: Oracle Cloud 단일 노드 k3s + 같은 도메인 + GitOps(ArgoCD) + 로그인 횟수 제한
+
+- 상태: 확정
+- 날짜: 2026-12-07
+- 관련: [ADR 006](006-batch-execution.md) (batch 프로필·CronJob·종료 코드·`COLLECT_STALE_RUNNING_AFTER`), [ADR 009](009-ci.md) (CI), [ADR 011](011-auth-watchlist-alerts.md) (세션 쿠키·CSRF·Secure)
+
+## 결정 요약
+
+| 항목 | 결정 |
+|---|---|
+| 서버 | Oracle Cloud Always Free, Japan Central(Osaka), ARM `VM.Standard.A1.Flex` 2 OCPU · 12 GB, Ubuntu 24.04, 부트 볼륨 100 GB. 계정은 PAYG로 전환해 유휴 회수를 막는다 (무료 한도 안이면 0원). 자리가 없으면 Hetzner CAX21 (arm64라 이미지를 그대로 씀) |
+| 도메인 | 직접 구매해서 Cloudflare DNS에 연결. A 레코드 → VM 공인 IP. 이름은 구현 때 정해 5절에 기록 |
+| 클러스터 | 단일 노드 k3s. 기본 Traefik을 Ingress로 쓰고, HTTPS는 cert-manager + Let's Encrypt |
+| 경로 공개 | Ingress 하나에서 `/api` → 백엔드, 나머지 → 프론트(nginx, SPA fallback). 80으로 오면 443으로 넘긴다. `/api/admin/**`과 `/actuator/health`는 Ingress 경로를 만들지 않는다. 관리 작업은 `kubectl port-forward`로 하고, health는 probe 전용. Swagger UI와 public API 문서는 지금처럼 공개 |
+| 열린 포트 | 바깥에 여는 포트는 22·80·443뿐. k8s API(6443)는 열지 않고 PC에서 SSH 터널로 `kubectl`을 쓴다 |
+| DB | 클러스터 안 PostGIS StatefulSet(`postgis/postgis:17-3.5`, 로컬과 같은 이미지) + PVC. 초기 데이터는 로컬 DB를 `pg_dump`로 떠서 복원 (API 한도 절약) |
+| 백업 | 매일 `pg_dump` CronJob으로 7일치 보관, 주 1회 PC로 내려받기 |
+| 비밀값 | 서버에서 `kubectl create secret`으로 직접 만들고, Git에는 Secret 이름만 둔다 |
+| 이미지 | backend(JRE 17), frontend(nginx) 2개. arm64, GHCR, 태그 = 커밋 SHA. GitHub Actions ARM 러너에서 빌드 (공개 레포 무료) |
+| 배포 | ArgoCD가 레포의 `infra/k8s`(kustomize)를 감시. main 머지 → 이미지 빌드 → CI가 `infra/k8s`의 이미지 태그를 커밋 → ArgoCD가 반영. 브랜치 보호에 막히면 ArgoCD Image Updater로 바꾼다 |
+| 수집 배치 | ADR 006 그대로 같은 이미지를 batch 프로필로 CronJob 실행. daily는 매일 새벽, weekly는 일요일 새벽. `timeZone: Asia/Seoul`, `concurrencyPolicy: Forbid`, `backoffLimit: 0`, `activeDeadlineSeconds` < `COLLECT_STALE_RUNNING_AFTER`(2h) |
+| 횟수 제한 | 앱 안 필터 + Bucket4j(메모리). 로그인: IP당 1분 10회, 이메일당 15분 실패 5회 (성공하면 그 이메일의 실패 카운트를 초기화). 가입: IP당 1시간 5회. 넘으면 429 ProblemDetail + `Retry-After` |
+| 프록시 뒤 설정 | `server.forward-headers-strategy: framework` (클라이언트 IP 판단, https 주소 생성) |
+| 자원 | 모든 Pod에 메모리 한도. 백엔드는 768 MiB + `-XX:MaxRAMPercentage=75`, 1개만 띄운다 (Flyway는 지금처럼 앱 시작 때 실행) |
+
+---
+
+## 1. 배경
+
+지금은 로컬에서 수집·조회·인증·관심단지·알림이 모두 돈다. 8단계는 이것을 인터넷에 올린다. 5단계 리뷰에서 "배포 전 필수"로 남긴 항목이 하나 있다. 로그인·가입 횟수 제한이다 (ADR 011 3절 한계: 비밀번호 대입 공격을 막지 못한다).
+
+원칙은 세 가지다.
+- **한 사람이 서버 비용 0원(도메인만 유료)으로 운영할 수 있어야 한다.** 포트폴리오라 트래픽은 적고, 매달 돈이 나가면 오래 켜 두기 어렵다
+- **로컬과 같은 이미지·같은 설정 방식을 쓴다.** DB 이미지, batch 프로필, `${ENV_NAME:기본값}` 설정을 그대로 쓴다
+- **기술 스택에 예정으로 적은 k3s·ArgoCD를 실제로 써 본다.** 학습 목적도 있다
+
+정할 것은 다음과 같다.
+- 어디에 띄우나 (서버, 클러스터)
+- 무엇을 바깥에 여나 (도메인, 경로, 포트)
+- DB와 백업, 비밀값
+- 코드가 서버까지 가는 길 (이미지, 배포)
+- 수집 배치를 어떻게 돌리나
+- 로그인·가입 횟수 제한
+
+## 2. 결정 근거
+
+### ① 서버: Oracle Cloud Always Free (PAYG 전환)
+
+| 후보 | 장점 | 단점 |
+|---|---|---|
+| **Oracle Cloud Always Free, ARM** (선택) | 2 OCPU · 12 GB가 무료다. k3s + PostGIS + 백엔드(JVM)를 한 대에 올릴 수 있는 크기다 | 원하는 리전에 ARM 자리가 없을 때가 많다. 무료 계정은 유휴로 판단되면 회수될 수 있다 → PAYG로 전환해 막는다 (무료 한도 안이면 0원). 정책이 바뀐 적이 있다 (아래) |
+| Hetzner CAX21 (대안) | 자리를 구하기 쉽고 안정적이다. arm64라 같은 이미지를 그대로 쓴다 | 매달 비용이 든다 |
+| 관리형 PaaS (Render, Fly.io 등) | 서버 관리가 없다 | 무료 등급은 메모리가 작아 JVM + PostGIS가 어렵다. k3s·ArgoCD를 써 볼 수 없다 |
+
+- **리전은 Japan Central(Osaka)다.** 한국 사용자에게 가깝다
+- **2026-06-15에 Always Free ARM 한도가 4 OCPU · 24 GB에서 2 OCPU · 12 GB로 줄었다.** 그래서 한도를 꽉 채운 2 OCPU · 12 GB 한 대로 정한다. 무료 정책은 또 바뀔 수 있다 (3절)
+- **같은 이미지가 Hetzner에서도 돈다.** 이미지를 arm64로 만들고 설정을 모두 k8s 매니페스트에 두므로, 서버를 옮겨도 k3s 설치 → ArgoCD 연결 → DB 복원만 하면 된다
+
+### ② 클러스터: 단일 노드 k3s
+
+| 후보 | 장점 | 단점 |
+|---|---|---|
+| **k3s 단일 노드** (선택) | 가벼운 k8s다. Ingress(Traefik)와 로드밸런서가 기본으로 들어 있다. CronJob·probe·메모리 한도·ArgoCD를 k8s 방식 그대로 쓴다 | docker compose보다 배울 것이 많다. 컨트롤 플레인이 메모리를 조금 쓴다 |
+| docker compose | 로컬과 거의 같고 단순하다 | 스케줄 실행(cron), 재시작 정책, 무중단 교체, GitOps를 따로 만들어야 한다 |
+| 관리형 k8s (OKE 등) | 컨트롤 플레인을 관리해 준다 | 무료 한도 밖의 비용이 생기거나 노드가 더 필요하다 |
+
+- **Ingress는 k3s 기본 Traefik을 그대로 쓴다.** 따로 nginx-ingress를 설치하지 않는다
+- **HTTPS는 cert-manager + Let's Encrypt다.** 인증서 발급과 갱신을 클러스터가 알아서 한다
+- **바깥에 여는 포트는 22(SSH)·80·443뿐이다.** k8s API(6443)는 열지 않는다. PC에서는 SSH 터널(`ssh -L 6443:localhost:6443`)로 `kubectl`을 쓴다. API 서버를 인터넷에 열어 두면 인증 취약점이 곧 클러스터 전체의 위험이 된다
+- **Oracle은 두 군데를 다 열어야 한다.** 클라우드 쪽 보안 목록(Security List)과 VM 안 Ubuntu 방화벽(iptables)이다. Oracle의 Ubuntu 이미지는 iptables에 22 말고는 막는 규칙이 들어 있다. 그래서 보안 목록만 열면 80·443이 계속 막힌다
+
+### ③ 같은 도메인과 경로 공개 범위
+
+| 후보 | 장점 | 단점 |
+|---|---|---|
+| **같은 도메인, 경로로 나누기** (선택) | 브라우저 입장에서 같은 출처라 CORS가 없다. ADR 011의 쿠키(SameSite=Lax, Secure)와 CSRF 쿠키가 그대로 동작한다. 로컬 Vite 프록시(`/api` → 8080)와 같은 모양이다 | 프론트와 백엔드가 같은 Ingress를 나눠 쓴다 |
+| 하위 도메인 나누기 (`api.` + `www.`) | 각각 따로 둘 수 있다 | CORS 설정이 필요하다. 쿠키 도메인과 SameSite를 다시 따져야 한다 |
+
+- **도메인은 직접 사서 Cloudflare DNS에 연결한다.** A 레코드가 VM 공인 IP를 가리킨다. 도메인 이름은 구현 때 정해 5절에 적는다
+- **Ingress 하나에서 `/api` → 백엔드, 나머지 → 프론트(nginx)다.** nginx는 없는 경로를 `index.html`로 돌려준다 (SPA fallback). 그래야 `/complexes/…` 같은 주소로 바로 들어오거나 새로고침해도 화면이 뜬다
+- **80으로 오면 443으로 넘긴다.** ADR 011의 세션 쿠키는 Secure라서 HTTPS에서만 실린다. HTTP로 들어온 사용자는 로그인해도 쿠키가 실리지 않아 로그인이 안 된 것처럼 보인다
+- **`/api/admin/**`은 Ingress에 경로를 만들지 않는다.** 앱이 이미 ADMIN만 허용하지만(ADR 011), 관리 API는 바깥에서 쓸 일이 없으므로 한 겹 더 막는다. 관리 작업(수집 실행, 지오코딩)은 `kubectl port-forward`로 백엔드에 직접 붙어서 한다
+- **`/actuator/health`도 바깥에 열지 않는다.** k8s probe는 Pod IP로 직접 묻기 때문에 Ingress가 필요 없다
+- **Swagger UI와 public API 문서는 지금처럼 공개한다.** 포트폴리오로 보여 주려는 것이다. admin 그룹 문서는 운영에서 꺼져 있다 (`API_DOCS_ADMIN_ENABLED` 기본 false)
+
+### ④ DB: 클러스터 안 PostGIS StatefulSet
+
+| 후보 | 장점 | 단점 |
+|---|---|---|
+| **클러스터 안 StatefulSet + PVC** (선택) | 로컬과 같은 이미지(`postgis/postgis:17-3.5`)라 확장·버전 차이가 없다. 추가 비용이 없다 | 백업·업그레이드를 직접 한다. 서버와 운명을 같이한다 |
+| 관리형 DB (Oracle Autonomous 등) | 백업·패치를 관리해 준다 | PostGIS를 그대로 쓸 수 없거나 무료 한도 밖이다 |
+| VM에 직접 설치 (apt) | k8s를 거치지 않아 단순하다 | 배포·설정이 k8s 매니페스트 밖으로 빠진다. 서버를 옮길 때 따로 챙겨야 한다 |
+
+- **StatefulSet + PVC다.** k3s 기본 local-path 저장소를 쓰므로 데이터는 VM 부트 볼륨(100 GB)에 있다
+- **초기 데이터는 로컬 DB를 `pg_dump`로 떠서 복원한다.** 2020-01부터 다시 수집하면 공공데이터 API 일일 한도를 며칠 동안 다 쓴다. 로컬 DB에는 이미 수집·지오코딩이 끝난 데이터가 있다
+- **백업은 매일 `pg_dump` CronJob이다.** 7일치를 보관하고 오래된 것은 지운다. 주 1회 PC로 내려받아 서버 밖에 사본을 둔다
+
+### ⑤ 비밀값: `kubectl create secret`
+
+| 후보 | 장점 | 단점 |
+|---|---|---|
+| **서버에서 `kubectl create secret`** (선택) | 비밀값이 Git에 아예 들어가지 않는다. 도구가 필요 없다 | 서버를 새로 만들면 손으로 다시 넣어야 한다. GitOps로 관리되지 않는다 |
+| Sealed Secrets / SOPS | 암호화한 비밀값을 Git에 두고 GitOps로 관리한다 | 컨트롤러·키 관리가 늘어난다. 비밀값이 몇 개(DB 비밀번호, API 키 3개)뿐이라 아직 이득이 적다 |
+
+- Git의 매니페스트에는 Secret **이름**과 키만 적고 (`envFrom`/`secretKeyRef`), 값은 서버에서 만든다
+- ArgoCD가 이 Secret을 관리하지 않게 한다 (Git에 없으므로 지우지도 않는다)
+
+### ⑥ 이미지와 배포 (GitOps)
+
+**이미지**
+- backend(JRE 17)와 frontend(빌드 결과를 담은 nginx) 2개다. 백엔드 이미지 하나로 웹 앱과 수집 배치를 모두 돌린다 (⑦)
+- arm64로 만든다. 서버가 ARM이다. GitHub Actions의 ARM 러너는 공개 레포에서 무료라 에뮬레이션(QEMU) 없이 빠르게 만든다
+- 레지스트리는 GHCR이다. 레포와 권한이 묶여 있어 따로 계정이 필요 없다
+- 태그는 커밋 SHA다. `latest`는 어떤 코드인지 알 수 없고, 같은 태그로 다시 올리면 k8s가 바뀐 것을 모른다
+
+**배포 흐름**
+
+| 후보 | 장점 | 단점 |
+|---|---|---|
+| **CI가 `infra/k8s` 이미지 태그를 커밋** (선택) | Git 기록만 보면 언제 무엇이 배포됐는지 안다. 도구가 늘지 않는다 | CI가 main에 커밋해야 한다. 브랜치 보호와 부딪힐 수 있다 |
+| ArgoCD Image Updater | 레지스트리를 보고 태그를 알아서 바꾼다. CI가 커밋하지 않는다 | 컨트롤러가 하나 더 생긴다. 배포 기록이 Git 밖에 남을 수 있다 |
+| CI가 `kubectl apply` (push 방식) | 단순하다 | 클러스터 접근 권한을 CI에 줘야 한다 (6443을 열거나 터널이 필요). 클러스터 상태와 Git이 어긋나도 모른다 |
+
+- ArgoCD가 레포의 `infra/k8s`(kustomize)를 감시한다. main 머지 → CI가 이미지를 빌드해 GHCR에 올림 → CI가 kustomize의 이미지 태그를 새 SHA로 바꿔 커밋 → ArgoCD가 바뀐 것을 보고 반영한다
+- ArgoCD는 클러스터 안에서 Git을 **가져가는**(pull) 방식이라 바깥에서 클러스터로 들어오는 길이 필요 없다. 6443을 닫아 둘 수 있는 이유다
+- main 브랜치 보호 때문에 CI가 커밋하지 못하면 Image Updater로 바꾼다
+
+### ⑦ 수집 배치: CronJob
+
+ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드로 성공·실패 구분)을 k8s CronJob으로 옮긴다.
+
+| 설정 | 값 | 이유 |
+|---|---|---|
+| 일정 | daily 매일 새벽, weekly 일요일 새벽 | 정확한 시각은 구현 때 정해 5절에 적는다 |
+| `timeZone` | `Asia/Seoul` | 기본은 UTC다. Job의 `baseDate` 기본값도 서울 기준 오늘이라 맞춘다 |
+| `concurrencyPolicy` | `Forbid` | 앞 실행이 끝나지 않았으면 다음 실행을 건너뛴다. 같은 구·월을 동시에 대조하지 않게 한다 |
+| `backoffLimit` | 0 | 실패하면 다시 돌리지 않는다. 한도 초과 같은 실패는 다시 돌려도 같다. 다음 일정에서 같은 범위를 다시 본다 (ADR 006) |
+| `activeDeadlineSeconds` | `COLLECT_STALE_RUNNING_AFTER`(2h)보다 짧게 | Pod가 강제로 끝나면 Batch 메타 테이블에 `STARTED` 기록이 남는다. 앱은 2시간이 지난 `STARTED`를 실행 중으로 보지 않는다 (ADR 006). k8s가 먼저 끊어야, 다음 실행이 "이미 실행 중"으로 막히는 시간이 길어지지 않는다 |
+
+웹 앱에서는 Job이 자동 실행되지 않으므로(ADR 006) 웹 앱 Deployment와 CronJob이 서로 부딪히지 않는다.
+
+### ⑧ 로그인·가입 횟수 제한: 앱 안 필터 + Bucket4j
+
+| 후보 | 장점 | 단점 |
+|---|---|---|
+| **앱 안 필터 + Bucket4j (메모리)** (선택) | 요청 본문의 이메일로 셀 수 있다. 로그인 성공·실패를 알 수 있다. MockMvc로 테스트할 수 있다. 응답을 다른 API처럼 ProblemDetail로 준다 | 카운터가 메모리라 재시작하면 0이고, 백엔드가 여러 개면 각자 센다 (3절) |
+| Traefik RateLimit 미들웨어 | 앱 코드가 없다 | IP 단위만 된다. 본문(이메일)을 읽지 못하고 성공·실패를 구분하지 못한다. 로컬·CI에서 테스트할 수 없다 |
+| Bucket4j + Redis | 재시작·여러 백엔드에도 카운터가 유지된다 | Redis를 띄워야 한다. 백엔드 1개에서는 이득이 없다 |
+
+| 대상 | 기준 | 한도 |
+|---|---|---|
+| 로그인 | IP | 1분에 10회 |
+| 로그인 | 이메일 (실패만) | 15분에 5회. 성공하면 그 이메일의 실패 카운트를 초기화 |
+| 가입 | IP | 1시간에 5회 |
+
+- **IP 기준은 여러 계정을 돌아가며 찌르는 공격을, 이메일 기준은 한 계정을 여러 IP로 찌르는 공격을 막는다.** 이메일 기준은 실패만 세므로 정상 사용자가 여러 번 로그인해도 막히지 않는다
+- **넘으면 429 ProblemDetail + `Retry-After`(초)다.** 화면은 몇 초 뒤에 다시 하라고 안내할 수 있다
+- 이메일 기준은 ADR 011처럼 소문자로 바꿔서 센다 (`A@x.com`과 `a@x.com`이 따로 세어지지 않게)
+
+### ⑨ 프록시 뒤 설정과 자원
+
+- **`server.forward-headers-strategy: framework`.** 앱 앞에 Traefik이 있으므로 앱이 보는 접속 IP는 Traefik이고, 요청은 http다. 이 설정을 켜면 `X-Forwarded-For`·`X-Forwarded-Proto`를 읽는다. 그래야 ⑧의 IP 기준이 실제 사용자 IP로 세고, 앱이 만드는 주소(Swagger 서버 주소 등)가 https가 된다
+- **모든 Pod에 메모리 한도를 둔다.** 12 GB 한 대에 k3s, ArgoCD, cert-manager, PostGIS, 백엔드, 프론트, 배치가 함께 있다. 한 Pod가 메모리를 다 쓰면 노드 전체가 흔들린다
+- **백엔드는 768 MiB + `-XX:MaxRAMPercentage=75`다.** JVM 힙을 컨테이너 한도의 75%로 맞추고 나머지는 메타스페이스·스레드 등에 남긴다. 한도를 넘으면 k8s가 Pod를 죽이므로(OOMKilled) 힙을 한도보다 작게 둔다
+- **백엔드는 1개만 띄운다.** Flyway 마이그레이션은 지금처럼 앱 시작 때 돈다. 하나뿐이라 여러 Pod가 동시에 마이그레이션하는 일이 없고, ⑧의 메모리 카운터도 하나다
+
+## 3. 한계
+
+- **횟수 제한 카운터는 메모리에 있다.** 백엔드가 재시작하면 0이 되고, 백엔드를 2개 이상 띄우면 각자 센다. 백엔드를 1개만 띄우고 재시작은 배포 때뿐이므로 받아들인다. 여러 개로 늘리면 Redis로 옮긴다
+- **서버가 한 대다.** 서버가 죽으면 서비스도 멈춘다. DB 백업은 같은 디스크에 있고, 주 1회 PC에 사본을 둔다. 그래서 디스크를 잃으면 최대 1주일치 사용자 데이터(가입·관심단지·알림)를 잃을 수 있다. 거래 데이터는 다시 수집할 수 있다
+- **무료 계정 정책이 바뀔 수 있다.** 실제로 2026-06에 ARM 한도가 절반으로 줄었다. 이미지가 arm64이고 설정이 모두 매니페스트에 있으므로 Hetzner 등으로 옮길 수 있게 둔다
+- **비밀값은 서버에만 있다.** 서버를 새로 만들면 Secret을 손으로 다시 만들어야 한다
+
+## 4. 범위 밖
+
+| 항목 | 언제 |
+|---|---|
+| 모니터링 (지표·로그·알림) | 9단계 |
+| 여러 노드, 여러 백엔드 (횟수 제한 카운터 공유 포함) | 트래픽이 늘면 |
+| 무중단 DB 업그레이드 | 필요할 때. 지금은 백업 → 교체 → 복원 |
+| Sealed Secrets / SOPS | 비밀값이 늘거나 서버를 자주 새로 만들 때 |
+| 프론트 코드 분할 | 필요할 때 |
+| 6단계 시뮬레이터 | 6단계 |
+
+## 5. 구현 기록
+
