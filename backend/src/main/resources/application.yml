@@ -1,4 +1,7 @@
 server:
+  # 앱 앞의 Traefik이 붙이는 X-Forwarded-For·X-Forwarded-Proto를 읽는다 (ADR 012 ⑨).
+  # 그래야 request.getRemoteAddr()가 사용자 IP(횟수 제한 기준)이고, 앱이 만드는 주소가 https다
+  forward-headers-strategy: framework
   servlet:
     session:
       # 7일 동안 요청이 없으면 만료
@@ -55,6 +58,21 @@ management:
     health:
       show-details: ${HEALTH_SHOW_DETAILS:never}
 dreamapt:
+  # 로그인·가입 횟수 제한 (ADR 012 ⑧). period 동안 capacity회, 다 쓰면 period/capacity마다 1회씩 다시 찬다.
+  # 메모리 카운터라 재시작하면 0이다
+  auth:
+    rate-limit:
+      # 성공·실패 모두 센다
+      login-ip:
+        capacity: ${AUTH_LOGIN_IP_LIMIT:10}
+        period: ${AUTH_LOGIN_IP_PERIOD:1m}
+      # 실패만 센다. 성공하면 초기화. 넘으면 비밀번호가 맞아도 막힌다
+      login-email:
+        capacity: ${AUTH_LOGIN_EMAIL_LIMIT:5}
+        period: ${AUTH_LOGIN_EMAIL_PERIOD:15m}
+      signup-ip:
+        capacity: ${AUTH_SIGNUP_IP_LIMIT:5}
+        period: ${AUTH_SIGNUP_IP_PERIOD:1h}
   docs:
     # 관리 API 문서(admin 그룹) 생성 여부. 로컬 프로필에서만 true.
     # 문서에서 숨기는 것은 보안이 아니다. /api/admin/** 엔드포인트는 SecurityConfig가 ADMIN만 허용한다

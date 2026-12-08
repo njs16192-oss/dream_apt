@@ -30,6 +30,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import com.dreamapt.common.ApiExceptionHandler;
 import com.dreamapt.common.ConflictException;
+import com.dreamapt.security.AuthRateLimiter;
 import com.dreamapt.security.SecurityConfig;
 
 @WebMvcTest({ AuthController.class, ApiExceptionHandler.class })
@@ -45,6 +46,10 @@ class AuthControllerTest {
     /** 실제 인증(DB 조회·해시 비교)은 LoginIntegrationTest에서 본다. 여기서는 컨트롤러가 결과를 어떻게 응답하는지만 본다 */
     @MockitoBean
     AuthenticationManager authenticationManager;
+
+    /** mock은 아무것도 막지 않는다. 횟수 제한은 AuthRateLimitControllerTest에서 본다 */
+    @MockitoBean
+    AuthRateLimiter rateLimiter;
 
     @Test
     void 가입하면_201과_id_email만_준다() throws Exception {

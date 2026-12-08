@@ -1077,6 +1077,17 @@ export interface operations {
                     "*/*": components["schemas"]["SignupResponse"];
                 };
             };
+            /** @description 같은 IP에서 1시간에 5회를 넘었다. Retry-After 헤더(초)만큼 기다린다 */
+            429: {
+                headers: {
+                    /** @description 다시 시도할 수 있을 때까지의 초 */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
         };
     };
     logout: {
@@ -1110,13 +1121,24 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
+            /** @description 로그인한 회원 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "*/*": components["schemas"]["MeResponse"];
+                };
+            };
+            /** @description 같은 IP에서 1분에 10회, 또는 같은 이메일로 15분에 5번 실패를 넘었다. 이메일 기준에 걸리면 비밀번호가 맞아도 429다. Retry-After 헤더(초)만큼 기다린다 */
+            429: {
+                headers: {
+                    /** @description 다시 시도할 수 있을 때까지의 초 */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
                 };
             };
         };

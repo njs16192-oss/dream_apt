@@ -1,6 +1,7 @@
 package com.dreamapt.member;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -22,7 +23,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.dreamapt.security.AuthRateLimiter;
+
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -48,21 +55,45 @@ public class AuthController {
     private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
     private final SecurityContextRepository securityContextRepository;
     private final CsrfTokenRepository csrfTokenRepository;
+    private final AuthRateLimiter rateLimiter;
 
     @Operation(summary = "회원 가입", description = "이메일은 소문자로 저장한다. 이미 가입된 이메일이면 409. 가입만 하고 로그인하지는 않는다")
+    @ApiResponse(responseCode = "429", description = "같은 IP에서 1시간에 5회를 넘었다. Retry-After 헤더(초)만큼 기다린다",
+            headers = @Header(name = HttpHeaders.RETRY_AFTER, description = "다시 시도할 수 있을 때까지의 초",
+                    schema = @Schema(type = "integer")),
+            content = @Content(mediaType = "application/problem+json"))
     @PostMapping("/signup")
     @ResponseStatus(HttpStatus.CREATED)
-    public SignupResponse signup(@Valid @RequestBody SignupRequest request) {
+    public SignupResponse signup(@Valid @RequestBody SignupRequest request, HttpServletRequest httpRequest) {
+        // 형식 검사(@Valid)를 통과한 시도만 센다. 중복 이메일(409)도 센다: 가입 여부를 훑는 것도 막는다
+        rateLimiter.checkSignup(httpRequest.getRemoteAddr());
         Member member = signupService.signup(request.email(), request.password());
         return new SignupResponse(member.getId(), member.getEmail());
     }
 
     @Operation(summary = "로그인", description = "성공하면 세션 ID와 CSRF 토큰을 새로 발급한다. 실패하면 401 (이유를 나누지 않는다)")
+    // 429를 적으면 springdoc이 반환 타입으로 만들던 200을 빼므로 200도 적는다 (가입은 @ResponseStatus가 있어서 201이 남는다)
+    @ApiResponse(responseCode = "200", description = "로그인한 회원", content = @Content(schema = @Schema(implementation = MeResponse.class)))
+    @ApiResponse(responseCode = "429", description = "같은 IP에서 1분에 10회, 또는 같은 이메일로 15분에 5번 실패를 넘었다. "
+            + "이메일 기준에 걸리면 비밀번호가 맞아도 429다. Retry-After 헤더(초)만큼 기다린다",
+            headers = @Header(name = HttpHeaders.RETRY_AFTER, description = "다시 시도할 수 있을 때까지의 초",
+                    schema = @Schema(type = "integer")),
+            content = @Content(mediaType = "application/problem+json"))
     @PostMapping("/login")
     public MeResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest,
             HttpServletResponse httpResponse) {
-        Authentication authentication = authenticationManager.authenticate(
-                UsernamePasswordAuthenticationToken.unauthenticated(request.email(), request.password()));
+        // 횟수 제한 (ADR 012 ⑧). 본문의 이메일과 인증 결과가 필요해서 필터가 아니라 여기서 부른다.
+        // IP는 forward-headers-strategy 덕분에 Traefik 뒤에서도 사용자 IP다
+        rateLimiter.checkLogin(httpRequest.getRemoteAddr(), request.email());
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    UsernamePasswordAuthenticationToken.unauthenticated(request.email(), request.password()));
+        } catch (AuthenticationException e) {
+            rateLimiter.loginFailed(request.email());
+            throw e; // 아래 @ExceptionHandler가 401로 바꾼다
+        }
+        rateLimiter.loginSucceeded(request.email());
 
         // formLogin이면 필터가 해 주는 일을 직접 한다: 세션 ID·CSRF 토큰 교체 → SecurityContext를 세션에 저장
         sessionAuthenticationStrategy.onAuthentication(authentication, httpRequest, httpResponse);
