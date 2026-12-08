@@ -9,6 +9,8 @@ export const EMAIL_MAX_LENGTH = 254
 /** 서버와 같은 문구. 없는 이메일과 틀린 비밀번호를 나누지 않는다 (ADR 011 ①) */
 export const LOGIN_FAILED_MESSAGE = '이메일 또는 비밀번호가 맞지 않습니다'
 export const DUPLICATE_EMAIL_MESSAGE = '이미 가입된 이메일입니다'
+/** 429인데 서버 detail이 없을 때 */
+export const TOO_MANY_REQUESTS_MESSAGE = '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요'
 
 /** 화면 검사용 대략적인 모양 (x@y.z). 정확한 판단은 서버가 한다 */
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -59,12 +61,14 @@ export function validateSignup(form: SignupForm): FieldErrors<SignupForm> {
 /**
  * 로그인·가입 요청이 실패했을 때 보여 줄 문구.
  * 서버의 400 detail은 대부분 Spring 기본 영어 문구라 쓰지 않는다. 화면 검사가 먼저 막으므로 고정 문구로 둔다.
+ * 429(횟수 제한, ADR 012 ⑧)는 서버 detail에 "N초 뒤에 다시" 안내가 있어서 그대로 보여 준다.
  */
 export function authErrorMessage(error: unknown, action: 'login' | 'signup'): string {
   if (error instanceof ApiError) {
     if (action === 'login' && error.status === 401) return LOGIN_FAILED_MESSAGE
     if (action === 'signup' && error.status === 409) return DUPLICATE_EMAIL_MESSAGE
     if (error.status === 400) return '입력값을 확인해 주세요'
+    if (error.status === 429) return error.problem?.detail ?? TOO_MANY_REQUESTS_MESSAGE
     // CSRF 토큰이 없거나 맞지 않을 때. 다시 보내면 미들웨어가 새 토큰을 받아 온다
     if (error.status === 403) return '보안 토큰이 만료됐습니다. 다시 시도해 주세요'
   }

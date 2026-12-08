@@ -5,6 +5,7 @@ import {
   DUPLICATE_EMAIL_MESSAGE,
   hasErrors,
   LOGIN_FAILED_MESSAGE,
+  TOO_MANY_REQUESTS_MESSAGE,
   utf8Bytes,
   validateLogin,
   validateSignup,
@@ -98,6 +99,9 @@ describe('authErrorMessage', () => {
     [new ApiError(400, { detail: 'Invalid request content.' }), 'signup', '입력값을 확인해 주세요'],
     [new ApiError(400), 'login', '입력값을 확인해 주세요'],
     [new ApiError(403), 'login', '보안 토큰이 만료됐습니다. 다시 시도해 주세요'],
+    [new ApiError(429, { detail: '6초 뒤에 다시 시도해 주세요' }), 'login', '6초 뒤에 다시 시도해 주세요'],
+    [new ApiError(429, { detail: '720초 뒤에 다시 시도해 주세요' }), 'signup', '720초 뒤에 다시 시도해 주세요'],
+    [new ApiError(429), 'login', TOO_MANY_REQUESTS_MESSAGE],
     [new ApiError(500), 'signup', '잠시 후 다시 시도해 주세요'],
     [new TypeError('Failed to fetch'), 'login', '잠시 후 다시 시도해 주세요'],
   ] as const)('%o (%s) → %j', (error, action, message) => {

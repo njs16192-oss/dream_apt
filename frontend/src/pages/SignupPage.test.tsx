@@ -124,6 +124,23 @@ describe('SignupPage', () => {
     expect(location()).toHaveTextContent('/signup')
   })
 
+  it('429면 서버의 다시 시도 안내, 로그인 링크 없음', async () => {
+    withCsrfCookie()
+    mockApi({
+      'POST /api/auth/signup': {
+        status: 429,
+        body: { status: 429, detail: '요청이 너무 많습니다. 720초 뒤에 다시 시도해 주세요' },
+      },
+    })
+    renderWithProviders(<AppRoutes />, { route: SIGNUP })
+
+    await fillAndSubmit('user@example.com', 'password123')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('요청이 너무 많습니다. 720초 뒤에 다시 시도해 주세요')
+    expect(screen.queryByRole('link', { name: '로그인하기' })).not.toBeInTheDocument()
+    expect(location()).toHaveTextContent('/signup')
+  })
+
   it('400이면 고정 문구, 로그인 링크 없음', async () => {
     withCsrfCookie()
     mockApi({ 'POST /api/auth/signup': { status: 400, body: { status: 400, detail: 'Invalid request content.' } } })
