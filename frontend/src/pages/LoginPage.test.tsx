@@ -118,6 +118,23 @@ describe('LoginPage', () => {
     expect(header().queryByText('user@example.com')).not.toBeInTheDocument()
   })
 
+  it('429면 서버의 다시 시도 안내를 보여 주고 화면에 남는다', async () => {
+    withCsrfCookie()
+    mockApi({
+      'POST /api/auth/login': {
+        status: 429,
+        body: { status: 429, detail: '요청이 너무 많습니다. 180초 뒤에 다시 시도해 주세요' },
+      },
+    })
+    renderWithProviders(<AppRoutes />, { route: LOGIN })
+
+    await fillAndSubmit('user@example.com', 'password123')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('요청이 너무 많습니다. 180초 뒤에 다시 시도해 주세요')
+    expect(emailInput()).toHaveValue('user@example.com')
+    expect(location()).toHaveTextContent('/login')
+  })
+
   it('요청 중에는 버튼을 막고 다시 눌러도 한 번만 보낸다', async () => {
     withCsrfCookie()
     let respond: (value: MockResponse) => void = () => {}

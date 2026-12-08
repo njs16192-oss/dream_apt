@@ -52,6 +52,20 @@ class ApiDocsIntegrationTest {
             assertThat(environment.getDefaultProfiles()).containsExactly("default");
         }
 
+        /**
+         * forward-headers-strategy: framework (ADR 012 ⑨). Traefik 뒤에서 앱이 X-Forwarded-*를 읽는지 본다.
+         * 같은 필터(ForwardedHeaderFilter)가 X-Forwarded-For로 request.getRemoteAddr()(횟수 제한의 IP 기준)도 바꾼다
+         */
+        @Test
+        void 프록시가_붙인_X_Forwarded_헤더로_문서의_서버_주소를_만든다() throws Exception {
+            mockMvc.perform(get("/v3/api-docs/public")
+                    .header("X-Forwarded-Proto", "https")
+                    .header("X-Forwarded-Host", "dreamapt.example.com")
+                    .header("X-Forwarded-For", "203.0.113.7"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.servers[0].url").value("https://dreamapt.example.com"));
+        }
+
         @Test
         void 관리_API_문서는_꺼져_있고_public_그룹만_있다() {
             assertThat(environment.getProperty("dreamapt.docs.admin-enabled", Boolean.class)).isFalse();
