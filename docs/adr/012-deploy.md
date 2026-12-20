@@ -198,3 +198,10 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 - **테스트 격리: 테스트용 `application.properties`에서 한도를 1만으로 올린다.** 통합 테스트들은 한 컨텍스트에서 같은 IP(127.0.0.1)로 가입·로그인을 반복한다. 한도 동작은 `AuthRateLimiterTest`(단위)와 `AuthRateLimitControllerTest`(MockMvc)가 ADR 숫자를 직접 넣어 검사한다
 - **`forward-headers-strategy: framework`는 `X-Forwarded-For`를 믿는다.** 앱에 Traefik을 거치지 않고 닿을 수 있으면 헤더를 꾸며 IP 한도를 피할 수 있다. 백엔드 Service는 ClusterIP라 Traefik만 닿고, Traefik은 믿지 않는 곳에서 온 `X-Forwarded-*`를 자기 값으로 덮는다
 - **배포 때 확인할 것: k3s 기본 ServiceLB를 거치면 Traefik이 사용자 IP 대신 노드 IP를 볼 수 있다.** 그러면 모든 사용자가 같은 IP로 세어진다. Traefik Service의 `externalTrafficPolicy: Local` 필요 여부를 매니페스트 PR에서 확인한다
+
+### 이미지와 로컬 전체 compose (PR 4)
+
+- **`infra/docker-compose.full.yml`로 같은 도메인 구조를 로컬에서 먼저 확인했다.** Ingress 역할은 nginx 하나가 한다. 경로 규칙과 헤더만 보면 되므로 설정이 짧은 쪽을 골랐다. Ingress 리소스·인증서·ServiceLB 뒤의 실제 IP는 k3s에서 확인한다 (PR 6)
+- **Swagger UI를 공개하려면 `/api`만으로는 모자란다.** `/swagger-ui.html`, `/swagger-ui/`, `/v3/api-docs`도 백엔드로 보내야 한다. 빼면 프론트의 SPA fallback이 `index.html`을 준다. Ingress(PR 6)에도 같은 세 경로를 넣는다
+- **막는 경로는 "경로를 안 만드는 것"만으로 막히지 않는다.** `/api/admin`은 `/api` 규칙에 걸려 백엔드로 가고, `/actuator`는 프론트로 가서 200 HTML이 나온다. 로컬 프록시는 둘 다 404로 끝낸다. Ingress에서도 `/api/admin`을 따로 처리해야 한다 (PR 6)
+- **`postgis/postgis:17-3.5`에는 arm64 이미지가 없다 (amd64뿐).** ④의 "로컬과 같은 이미지"는 ARM 서버에서 그대로 쓸 수 없다. 어떤 이미지로 바꿀지는 PR 6 전에 정한다

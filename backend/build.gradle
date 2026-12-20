@@ -64,6 +64,15 @@ tasks.named('bootJar') {
 	archiveFileName = 'app.jar'
 }
 
+// Docker 레이어 캐시용 (backend/Dockerfile). 소스를 복사하기 전에 의존성 jar만 먼저 받아 둔다.
+// ./gradlew dependencies는 메타데이터(POM)만 받고 jar는 받지 않는다
+tasks.register('downloadDependencies') {
+	def jars = files(configurations.compileClasspath, configurations.runtimeClasspath, configurations.annotationProcessor)
+	doLast {
+		println "의존성 파일 ${jars.files.size()}개"
+	}
+}
+
 // 로컬 개발(./gradlew bootRun)은 활성 프로필을 주지 않으면 local 프로필로 뜬다.
 // jar 실행(k8s)과 --spring.profiles.active=batch 실행에는 적용되지 않는다
 tasks.named('bootRun') {
