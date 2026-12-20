@@ -205,3 +205,12 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 - **Swagger UI를 공개하려면 `/api`만으로는 모자란다.** `/swagger-ui.html`, `/swagger-ui/`, `/v3/api-docs`도 백엔드로 보내야 한다. 빼면 프론트의 SPA fallback이 `index.html`을 준다. Ingress(PR 6)에도 같은 세 경로를 넣는다
 - **막는 경로는 "경로를 안 만드는 것"만으로 막히지 않는다.** `/api/admin`은 `/api` 규칙에 걸려 백엔드로 가고, `/actuator`는 프론트로 가서 200 HTML이 나온다. 로컬 프록시는 둘 다 404로 끝낸다. Ingress에서도 `/api/admin`을 따로 처리해야 한다 (PR 6)
 - **`postgis/postgis:17-3.5`에는 arm64 이미지가 없다 (amd64뿐).** ④의 "로컬과 같은 이미지"는 ARM 서버에서 그대로 쓸 수 없다. 어떤 이미지로 바꿀지는 PR 6 전에 정한다
+
+### 이미지 빌드와 GHCR (PR 5)
+
+- **`release-images.yml`은 `workflow_run`으로 main의 CI가 성공한 뒤에만 돈다.** `push`로 돌리면 같은 테스트를 한 번 더 돌리거나, 테스트에 실패한 커밋도 이미지가 된다. 수동 실행(`workflow_dispatch`)은 main에서만 되고 CI 결과를 보지 않으므로 재빌드용이다
+- **`workflow_run`은 `head_sha`로 checkout한다.** `github.sha`는 그 시점 main의 최신 커밋이라, 연달아 머지하면 CI가 검사하지 않은 커밋을 빌드할 수 있다
+- **`workflow_run`은 PR의 CI 뒤에도 이 레포의 쓰기 권한으로 돈다.** 그래서 CI 성공, `event == 'push'`, main 브랜치, 같은 레포에서 온 커밋인지를 모두 확인한다
+- **태그는 커밋 SHA 40자 하나다.** 한쪽만 바뀌어도 backend·frontend를 같은 SHA로 올려 매니페스트의 태그를 하나로 맞춘다
+- **이미지 빌드 파일이 바뀐 PR에서는 빌드만 해 본다.** 로그인과 push는 하지 않는다
+- **GHCR 패키지는 처음 올리면 비공개다.** k3s가 비밀값 없이 받도록 첫 실행 뒤 한 번만 공개로 바꾼다: GitHub 프로필 → Packages → `dreamapt-backend` → Package settings → Change visibility → Public. `dreamapt-frontend`도 같다. 다시 비공개로 되돌릴 수 없다

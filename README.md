@@ -21,3 +21,10 @@ docker exec dreamapt-postgres pg_dump -U dreamapt --data-only -t apt_complex -t 
 docker compose -f infra/docker-compose.full.yml exec -T postgres \
   psql -U dreamapt -c "SELECT last_value, (SELECT max(id) FROM apt_trade) FROM apt_trade_id_seq"
 ```
+
+## 배포 이미지
+
+main에 머지되고 CI가 성공하면 GitHub Actions가 linux/arm64 이미지 2개를 GHCR에 올린다. 태그는 커밋 SHA 전체(40자)이고 `latest`는 없다.
+
+- `ghcr.io/njs16192-oss/dreamapt-backend:<커밋 SHA>`
+- `ghcr.io/njs16192-oss/dreamapt-frontend:<커밋 SHA>`
