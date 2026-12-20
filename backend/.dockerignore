@@ -1,0 +1,14 @@
+.git
+.gradle
+build
+bin
+out
+.idea
+.vscode
+*.md
+Dockerfile
+.dockerignore
+
+# 비밀값. application-local.yml은 gitignore 된 개인 설정이지만, 있으면 jar에 들어간다
+**/.env*
+**/application-local.yml
