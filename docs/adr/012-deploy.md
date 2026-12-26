@@ -264,3 +264,65 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 - **`/actuator/health`는 그대로 DB를 포함한다.** CI(api-schema)가 이 경로로 백엔드 준비를 기다린다
 - **이 PR을 매니페스트보다 먼저 머지한다.** `283b6ce` 이미지는 k8s 안에서 Boot가 두 경로를 만들어도 SecurityConfig가 막아서 probe 요청이 401로 끝난다. 그 태그로 probe를 걸면 백엔드가 계속 재시작된다. 매니페스트의 이미지 태그는 이 PR이 머지된 뒤 GHCR에 올라간 SHA로 쓴다
 - 테스트: `SecurityRulesIntegrationTest`(두 경로는 비로그인 200, `/actuator/health/db`·`ping`·POST는 막힘), `HealthProbeIntegrationTest`(DB health를 DOWN으로 바꿔 liveness는 200 UP, readiness와 `/actuator/health`는 503)
+
+### k8s 매니페스트 (PR 6b)
+
+`infra/k8s`(kustomize)와 적용 순서 문서 [`docs/deploy.md`](../deploy.md).
+
+- **도메인은 `dreamapt.dev`다 (2026-12-26).** `infra/k8s/domain.yaml` 한 곳에만 적고 kustomize `replacements`로 Ingress 두 개의 host·tls.hosts에 넣는다. 이 파일은 `local-config`라 클러스터에 적용되지 않는다. **`.dev`는 HSTS preload 도메인이라** 브라우저가 https만 쓰고 인증서 경고를 넘어갈 수 없다. 그래서 staging 인증서 확인은 `curl -k`로 한다
+- **폴더는 평면(`infra/k8s/*.yaml`)이고 네임스페이스는 파일마다 적는다.** kustomize `namespace` 필드를 쓰면 `kube-system`에 있어야 하는 Traefik `HelmChartConfig`까지 `dreamapt`로 바뀐다
+- **이미지 태그와 digest는 `kustomization.yaml`의 `images` 한 곳에 있다.** backend·frontend는 커밋 SHA(첫 값은 #43 머지 `be6e962`), PostGIS는 digest. PR 7에서 CI나 ArgoCD가 바꿀 곳도 여기다
+- **처음 적용은 라벨(`app.kubernetes.io/name`)로 나눠서 한다** (`kubectl apply -k infra/k8s -l ...`). postgres만 먼저 띄워 복원하고, 그다음 backend·frontend·Ingress, 마지막에 CronJob. digest를 kustomize가 넣으므로 `-f`로 파일 하나만 적용하면 태그로 받게 된다
+
+**경로 막기**
+- **표준 Ingress + Traefik Middleware로 했다.** IngressRoute(Traefik CRD)는 우선순위를 직접 정할 수 있지만, cert-manager가 Ingress 주석만 보고 인증서를 만드는 기능을 못 쓰고 Certificate를 따로 만들어야 한다
+- 막는 Ingress `dreamapt-blocked`가 `/api/admin`·`/actuator`(Prefix)를 잡아 `deny-all`(ipAllowList 127.0.0.1/32 → 모두 403)로 끝낸다. Traefik은 규칙이 긴 쪽을 먼저 고르므로 `/api/admin`이 `/api`보다 앞선다. 단일 노드 + `externalTrafficPolicy: Local`이라 출발지가 127.0.0.1일 수 없다
+- **막는 Ingress에도 같은 tls를 적었다.** https 요청에서도 이 규칙이 먼저 걸리게 하려는 것이다. cert-manager 주석은 공개 Ingress에만 있고, 인증서 Secret(`dreamapt-tls`)을 같이 쓴다. http·https 둘 다 확인하는 curl은 deploy.md 6-1에 있다
+- **80 → 443은 공개 Ingress에 `redirectScheme` Middleware로 붙였다.** Traefik 전체에 리다이렉트를 걸면 cert-manager가 만드는 HTTP-01 검증 Ingress에도 걸린다
+- `/api/%61dmin`, `/api//admin` 같은 표기를 Traefik이 어떻게 정리하는지는 버전마다 다를 수 있어서, 서버에서 확인하는 항목으로 남긴다 (deploy.md 6-1)
+
+**Pod**
+- **backend는 `strategy: Recreate`다.** RollingUpdate면 768Mi Pod가 잠깐 둘이 되고, 새 Pod의 Flyway가 바꾼 스키마로 옛 코드가 도는 시간이 생긴다. 대신 배포 때 1~2분 멈춘다. 세션은 JDBC라 유지된다. frontend는 가벼워서 RollingUpdate
+- **probe**: startup·liveness는 `/actuator/health/liveness`(시작은 10초 × 30회 = 5분까지), readiness는 `/actuator/health/readiness` (위 "probe 경로"). postgres는 TCP `pg_isready`
+- **root로 돌지 않는다.** 네임스페이스에 Pod Security `restricted`를 걸었다. backend 10001, frontend 101, postgres·백업 999. 모두 `allowPrivilegeEscalation: false`, capability 전부 제거, seccomp `RuntimeDefault`. backend·frontend·백업은 루트 파일시스템도 읽기 전용이고 `/tmp`만 emptyDir이다
+- **postgres는 root 없이 시작한다.** 공식 entrypoint는 root가 아니면 권한 변경을 건너뛴다. local-path가 만드는 디렉터리는 0777이라 그 아래 `PGDATA`(`…/data/pgdata`)를 999가 0700으로 만든다. local-path는 `fsGroup`을 적용하지 않으므로 하위 폴더가 필요하다
+- **`enableServiceLinks: false`.** Service 이름이 `postgres`라서, 켜 두면 `POSTGRES_PORT=tcp://…` 같은 환경변수가 모든 Pod에 들어간다
+- **`TZ=Asia/Seoul`**을 backend와 수집 CronJob이 함께 쓰는 ConfigMap(`backend-env`)에 둔다. `BATCH_*` 시각이 JVM 시간대로 기록된다 (ADR 006). 힙 비율(`JAVA_TOOL_OPTIONS`)도 여기 두어 OOMKilled가 나면 한 줄로 낮춘다
+- **CPU 한도는 두지 않는다.** 1 OCPU에서 한도를 걸면 JVM 시작이 크게 느려진다. 메모리 한도만 둔다
+
+**자원.** 지금 VM은 1 OCPU · 6 GB다 (①의 2 OCPU · 12 GB와 다르다). 쓸 수 있는 메모리는 약 5.6 GiB로 잡았다.
+
+| 항목 | request | limit / 예상 |
+|---|---|---|
+| OS + sshd | | ~350Mi |
+| k3s (apiserver·kubelet·containerd·sqlite) | | ~600Mi |
+| coredns·metrics-server·local-path·Traefik·svclb | | ~250Mi |
+| cert-manager (3개) | | ~150Mi |
+| ArgoCD 최소 구성 (PR 7) | | ~700Mi |
+| **시스템 소계** | | **~2.05Gi** |
+| postgres (`shared_buffers=256MB`) | 512Mi | 1Gi |
+| backend | 768Mi | 768Mi |
+| frontend | 32Mi | 64Mi |
+| **평소 합계** | | **~3.9Gi** |
+| 수집 CronJob | 512Mi | 768Mi |
+| 백업 CronJob | 64Mi | 256Mi |
+| 수집 하나 + 백업이 겹칠 때 | | ~4.9Gi |
+| 최악 (daily·weekly·백업이 모두 겹침) | | ~5.65Gi |
+
+- 그래서 시각을 나눴다: **백업 03:00, daily 06:00, weekly 일요일 07:00 (KST, ADR 005).** 앱의 중복 실행 막기는 같은 mode끼리만이라, daily와 weekly가 겹치는 것은 시각으로 피한다
+- 시스템 몫은 경험치다. 설치 뒤 `free -m`·`kubectl top`으로 다시 재서 고친다. 빠듯하면 ArgoCD를 core 모드로 줄인다 (PR 7)
+- **힙 75%면 768Mi 중 힙 밖이 192Mi뿐이다.** 배포 뒤 OOMKilled를 확인하고, 나면 비율을 65%로 낮춘다 (deploy.md 8)
+
+**그 밖**
+- **Traefik `externalTrafficPolicy: Local`은 필요하다** (PR 2에서 남긴 확인 항목). `HelmChartConfig`로 k3s 기본 Traefik 값을 덮는다. 단일 노드라 Local의 단점(다른 노드로 보내지 못함)이 없다. **Cloudflare는 DNS only로 둔다.** 프록시를 켜면 모든 요청이 Cloudflare IP로 보인다
+- **ClusterIssuer는 staging·production 두 개이고 ACME email이 없다.** 공개 레포라 개인 이메일을 남기지 않는다. 만료 안내 메일을 받지 못하므로 cert-manager 자동 갱신과 배포 뒤 확인에 맡긴다
+- **복원은 전체 덤프(스키마 + `flyway_schema_history`)를 빈 DB에 한다.** 회원 관련 4종은 `--exclude-table-data`로 행만 뺀다. postgis 이미지가 첫 시작 때 만드는 `tiger`·`topology` 스키마와 겹치므로 DB를 지우고 `template0`으로 다시 만든 뒤 복원한다. Flyway 기록이 이미지보다 새롭지 않으면 백엔드가 뒤 버전만 적용한다
+- **수집은 CronJob 두 개(`collect-daily` 매일 06:00, `collect-weekly` 일요일 07:00)다.** 같은 backend 이미지에 `--spring.profiles.active=batch --mode=…`를 주고, ConfigMap·Secret은 웹 앱과 같이 쓴다. ⑦대로 `Forbid`, `backoffLimit: 0`이고, `activeDeadlineSeconds`는 5400(90분)으로 `COLLECT_STALE_RUNNING_AFTER`(2시간)보다 짧다. daily는 재승이 썼고 weekly는 같은 모양에서 이름·일정·mode만 바꿨다
+- **백업은 pg_dump를 `.tmp`로 쓴 뒤 이름을 바꾼다.** 중간에 끊긴 파일이 정상 백업처럼 보이지 않게 한다. 보관은 `find -mtime +6 -delete`(7일)
+
+**로컬에서 확인한 것 (2026-12-26).** 서버 적용 결과는 머지 뒤 재승이 확인한다.
+- `kubectl kustomize infra/k8s`, kubeconform v0.7.0 `-strict`(CRD 스키마는 datreeio CRDs-catalog): 19개 리소스 모두 통과
+- 같은 보안 설정으로 docker에서 실행: postgres(uid 999, capability 없음, `PGDATA` 하위 폴더) 초기화 성공. backend·frontend는 읽기 전용 루트 + `/tmp`만으로 정상 동작
+- 복원 절차: 로컬 DB를 회원 데이터 없이 덤프 → DROP·template0 → `pg_restore --exit-on-error` 성공, 행 수 같음, 회원 0
+- 배포할 `be6e962` arm64 이미지(에뮬레이션, 768m 한도): 복원한 V15 DB에 V16만 적용, liveness·readiness 200, `/actuator/health/db`·`/api/admin` 401, 시작 직후 메모리 454MiB
+- 백업 스크립트(uid 999, 읽기 전용 루트): KST 이름으로 덤프 생성, 8일 지난 파일과 `.tmp` 삭제

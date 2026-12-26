@@ -1,0 +1,72 @@
+# 수집 daily (ADR 005·006·012 ⑦). 웹 앱과 같은 이미지를 batch 프로필로 한 번 실행하고 종료 코드로 끝난다
+# - 서울 25개 구 × 최근 6개월, 매일 06:00 KST. 백업(03:00)·weekly(일요일 07:00)와 겹치지 않게 (메모리 표, ADR 012 5절)
+# - backoffLimit 0: 한도 초과 같은 실패는 다시 돌려도 같다. 다음 날 같은 범위를 다시 본다 (ADR 006)
+# - activeDeadlineSeconds(90분) < COLLECT_STALE_RUNNING_AFTER(2시간): k8s가 먼저 끊어야 남은 STARTED 기록이 다음 실행을 오래 막지 않는다
+# - TZ·DB 접속은 백엔드와 같은 ConfigMap(backend-env)과 Secret을 쓴다
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: collect-daily
+  namespace: dreamapt
+  labels:
+    app.kubernetes.io/name: collect-daily
+spec:
+  schedule: "0 6 * * *"
+  timeZone: Asia/Seoul
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 5400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: collect-daily
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: collect
+              image: ghcr.io/njs16192-oss/dreamapt-backend
+              args:
+                - --spring.profiles.active=batch
+                - --mode=daily
+              envFrom:
+                - configMapRef:
+                    name: backend-env
+                - secretRef:
+                    name: dreamapt-api-keys
+              env:
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: dreamapt-db
+                      key: password
+              resources:
+                requests:
+                  cpu: 200m
+                  memory: 512Mi
+                limits:
+                  memory: 768Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 256Mi

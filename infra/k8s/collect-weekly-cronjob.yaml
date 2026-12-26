@@ -1,0 +1,71 @@
+# 수집 weekly (ADR 005·006·012 ⑦). collect-daily와 같은 모양이고 범위·시각·mode만 다르다
+# - 서울 25개 구 × 7–12개월 전, 일요일 07:00 KST. daily(06:00)가 보통 몇 분이면 끝나므로 1시간 뒤로 둔다.
+#   앱의 중복 실행 막기는 같은 mode끼리만이라 daily와 겹치는 것은 시각으로 피한다 (메모리 표, ADR 012 5절)
+# - backoffLimit·activeDeadlineSeconds·TZ는 collect-daily와 같은 이유
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: collect-weekly
+  namespace: dreamapt
+  labels:
+    app.kubernetes.io/name: collect-weekly
+spec:
+  schedule: "0 7 * * 0"
+  timeZone: Asia/Seoul
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 5400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: collect-weekly
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: collect
+              image: ghcr.io/njs16192-oss/dreamapt-backend
+              args:
+                - --spring.profiles.active=batch
+                - --mode=weekly
+              envFrom:
+                - configMapRef:
+                    name: backend-env
+                - secretRef:
+                    name: dreamapt-api-keys
+              env:
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: dreamapt-db
+                      key: password
+              resources:
+                requests:
+                  cpu: 200m
+                  memory: 512Mi
+                limits:
+                  memory: 768Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 256Mi

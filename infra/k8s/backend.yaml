@@ -1,0 +1,111 @@
+# 백엔드 웹 앱 1개 (ADR 012 ⑨). 이미지 태그는 kustomization.yaml의 images에서 정한다
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: dreamapt
+  labels:
+    app.kubernetes.io/name: backend
+spec:
+  # ClusterIP라 Traefik만 닿는다. forward-headers-strategy가 믿는 X-Forwarded-For를 바깥에서 꾸밀 수 없다 (ADR 012 5절)
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: dreamapt
+  labels:
+    app.kubernetes.io/name: backend
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  # 옛 Pod를 먼저 내리고 새 Pod를 띄운다. RollingUpdate면 768Mi Pod가 잠깐 둘이 되고,
+  # 새 Pod의 Flyway가 바꾼 스키마로 옛 코드가 도는 시간이 생긴다. 대신 배포 때 1~2분 멈춘다 (세션은 JDBC라 유지)
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backend
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: ghcr.io/njs16192-oss/dreamapt-backend
+          envFrom:
+            - configMapRef:
+                name: backend-env
+            # DATA_GO_KR_API_KEY, JUSO_SEARCH_API_KEY, JUSO_COORD_API_KEY (관리 API의 수집·지오코딩)
+            - secretRef:
+                name: dreamapt-api-keys
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dreamapt-db
+                  key: password
+          ports:
+            - name: http
+              containerPort: 8080
+          # probe는 kubelet이 Pod IP로 직접 묻는다. Ingress에는 경로가 없다 (ADR 012 5절 probe)
+          # 1 OCPU에서 JVM 시작 + Flyway가 느리므로 시작은 5분까지 기다린다. 그동안 liveness는 돌지 않는다
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 30
+          # JVM 상태만 본다. DB가 잠깐 죽어도 재시작하지 않는다
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # DB까지 본다. 실패하면 트래픽만 빠진다
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 768Mi
+            # CPU 한도는 두지 않는다. 1 OCPU에서 한도를 걸면 JVM 시작이 크게 느려진다
+            limits:
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # Tomcat 작업 디렉터리 (읽기 전용 루트에서 쓰는 곳은 여기뿐)
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
