@@ -57,6 +57,16 @@ management:
   endpoint:
     health:
       show-details: ${HEALTH_SHOW_DETAILS:never}
+      # k8s probe 경로 /actuator/health/liveness, /readiness (ADR 012 5절 probe).
+      # k8s 안에서는 저절로 켜지지만, 로컬·테스트에서도 같은 경로가 있도록 명시한다
+      probes:
+        enabled: true
+      group:
+        # liveness는 기본값(livenessState) 그대로 DB를 보지 않는다. DB가 잠깐 죽었다고 백엔드를 재시작하지 않게.
+        # group.liveness.*를 하나라도 적으면 사용자 정의 그룹이 되어 include 기본값이 *(DB 포함)로 바뀌므로 적지 않는다.
+        # readiness는 DB를 본다. DB가 죽으면 재시작 대신 트래픽만 뺀다
+        readiness:
+          include: readinessState,db
 dreamapt:
   # 로그인·가입 횟수 제한 (ADR 012 ⑧). period 동안 capacity회, 다 쓰면 period/capacity마다 1회씩 다시 찬다.
   # 메모리 카운터라 재시작하면 0이다

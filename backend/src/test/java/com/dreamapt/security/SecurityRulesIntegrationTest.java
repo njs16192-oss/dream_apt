@@ -71,6 +71,11 @@ class SecurityRulesIntegrationTest {
             "GET,    /v3/api-docs/public,           pass, pass, pass",
             "GET,    /swagger-ui.html,              pass, pass, pass",
             "GET,    /actuator/health,              pass, pass, pass",
+            // k8s probe 두 경로만 연다. 다른 health 하위 경로(구성 요소별 상태)는 막는다
+            "GET,    /actuator/health/liveness,     pass, pass, pass",
+            "GET,    /actuator/health/readiness,    pass, pass, pass",
+            "GET,    /actuator/health/db,           401,  403,  403",
+            "GET,    /actuator/health/ping,         401,  403,  403",
             // 컨트롤러 밖 오류가 다시 들어오는 경로. 막으면 원래 상태 코드 대신 401이 나간다
             "GET,    /error,                        pass, pass, pass",
             // 가입·로그인·로그아웃
@@ -92,6 +97,7 @@ class SecurityRulesIntegrationTest {
             "DELETE, /api/regions,                  401,  403,  403",
             "GET,    /api/unknown,                  401,  403,  403",
             "GET,    /actuator/env,                 401,  403,  403",
+            "POST,   /actuator/health/liveness,     401,  403,  403",
     })
     void 경로별_허용_규칙(String method, String path, String anonymous, String user, String admin) throws Exception {
         assertRule(request(HttpMethod.valueOf(method), path), anonymous);
@@ -127,6 +133,17 @@ class SecurityRulesIntegrationTest {
         return authentication(UsernamePasswordAuthenticationToken.authenticated(member, null, member.getAuthorities()));
     }
     
+    @ParameterizedTest
+    @CsvSource({"/actuator/health/liveness", "/actuator/health/readiness"})
+    void probe_경로는_로그인_없이_200이다(String path) throws Exception {
+        MockHttpServletResponse response = mockMvc.perform(get(path)).andReturn().getResponse();
+
+        assertThat(response.getStatus()).as(path).isEqualTo(200);
+        assertThat(response.getContentAsString(StandardCharsets.UTF_8)).as(path)
+                .contains("\"status\":\"UP\"")
+                .doesNotContain("components");
+    }
+
     @Test
     void health는_기본으로_자세한_정보를_숨긴다() throws Exception {
         String body = mockMvc.perform(get("/actuator/health"))
