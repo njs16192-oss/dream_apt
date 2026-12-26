@@ -284,14 +284,28 @@ kubectl diff -k infra/k8s   # 출력 없음
 ### 주 1회 백업 내려받기
 
 백업 PVC는 노드 디스크(local-path)에 있다. 서버 디스크를 잃으면 같이 잃으므로 PC로 사본을 받는다.
+k3s local-path 폴더는 root만 들어갈 수 있어서 ubuntu 계정의 `scp`로는 읽지 못한다. `ssh`로 `sudo cat`을 실행해 출력을 PC 파일로 받는다.
 
 ```bash
-# 백업 PVC의 노드 경로
+# 1) 백업 PVC의 노드 경로
 PV=$(kubectl -n dreamapt get pvc postgres-backup -o jsonpath='{.spec.volumeName}')
 kubectl get pv "$PV" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}'; echo
-# PC에서
-scp '<서버>:<위 경로>/dreamapt-*.dump' /c/dreamapt-backup/server/
+
+# 2) PC(Git Bash)에서: 파일 이름을 보고 최신 것을 받는다
+B='<위 경로>'
+ssh <서버> "sudo ls -l '$B'"                 # dreamapt-YYYYMMDD-HHMM.dump (.tmp는 만드는 중인 것이라 받지 않는다)
+F='dreamapt-YYYYMMDD-HHMM.dump'
+mkdir -p /c/dreamapt-backup/server
+ssh <서버> "sudo cat '$B/$F'" > "/c/dreamapt-backup/server/$F"
+
+# 3) 온전한지 확인
+ssh <서버> "sudo sha256sum '$B/$F'"; sha256sum "/c/dreamapt-backup/server/$F"   # 두 값이 같아야 한다
+docker exec -i dreamapt-postgres pg_restore -f /dev/null < "/c/dreamapt-backup/server/$F" && echo OK   # 끝까지 읽힌다
+docker exec -i dreamapt-postgres pg_restore -l < "/c/dreamapt-backup/server/$F" | head -8         # 만든 시각·DB 이름
 ```
+- `ssh -t`는 쓰지 않는다. 터미널이 붙으면 줄바꿈이 바뀌어 바이너리 파일이 깨진다
+- 서버의 `sudo`가 비밀번호를 물으면 2)가 멈춘다. 그때는 서버에서 `sudo install -m 600 -o ubuntu "$B/$F" ~/"$F"`로 홈에 복사하고 `scp <서버>:"$F" ...`로 받은 뒤 서버의 사본을 지운다
+- `pg_restore -l`은 앞쪽 목차만 읽으므로 잘린 파일도 통과한다. 잘렸는지는 `sha256sum`과 `-f /dev/null`(전체 읽기)로 본다. 로컬 compose DB 컨테이너가 떠 있어야 하고, 서버와 같은 이미지(PostgreSQL 17)라 형식이 맞는다
 
 ### 관리 API
 
