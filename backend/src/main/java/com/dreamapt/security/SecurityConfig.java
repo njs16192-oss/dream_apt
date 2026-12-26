@@ -51,7 +51,9 @@ public class SecurityConfig {
                         .permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**")
                         .permitAll()
-                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        // health 하위 경로는 k8s probe 두 개만 연다 (ADR 012 5절 probe). /actuator/health/db 등은 막는다
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
+                                "/actuator/health/readiness").permitAll()
                         // 컨트롤러 밖 오류(Tomcat 400 등)는 /error로 다시 들어온다. 막으면 원래 상태 코드 대신 401이 나간다
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/api/me", "/api/me/**").authenticated()

@@ -247,3 +247,20 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 2. `docker-compose.yml`의 이미지를 옛 값으로 되돌리고 `docker compose -f infra/docker-compose.yml down` → `docker volume rm infra_pgdata` → `up -d` (빈 DB로 초기화)
 3. 이미지가 미리 만든 tiger·topology 스키마와 겹치므로 `DROP DATABASE dreamapt` → `CREATE DATABASE dreamapt TEMPLATE template0 OWNER dreamapt`
 4. `docker cp`로 덤프를 넣고 `pg_restore -U dreamapt -d dreamapt --no-owner --exit-on-error` → 행 수 비교
+
+### probe 경로 (PR 6 health-probes)
+
+- **k8s probe용으로 `/actuator/health/liveness`와 `/actuator/health/readiness`를 연다.** 지금까지 연 것은 `/actuator/health` 하나였고, 이 경로는 DB 상태를 포함한다. 이것을 liveness로 쓰면 DB가 잠깐 죽을 때 k8s가 백엔드까지 재시작한다. 재시작해도 DB가 살아나지는 않고, 시작이 느린 1 OCPU 노드에서는 오히려 복구가 늦어진다
+
+| probe | 경로 | 보는 것 | 실패하면 |
+|---|---|---|---|
+| startup | `/actuator/health/liveness` | JVM이 떴는지 | 시작 시간을 넉넉히 기다린다 (매니페스트 PR) |
+| liveness | `/actuator/health/liveness` | `livenessState`만 | 재시작 |
+| readiness | `/actuator/health/readiness` | `readinessState` + `db` | 트래픽만 뺀다 (Traefik이 503) |
+
+- **`management.endpoint.health.probes.enabled: true`를 명시한다.** Boot는 k8s 안에서만 두 경로를 저절로 만든다. 명시해야 로컬·CI·테스트에서도 같은 경로가 있다
+- **readiness 그룹만 `include: readinessState,db`로 바꾸고 liveness 그룹에는 아무 속성도 적지 않는다.** `group.liveness.*` 속성을 하나라도 적으면(예: `show-components`) Boot가 자동으로 만든 그룹 대신 사용자 정의 그룹이 되어 include 기본값이 `*`가 된다. 그러면 liveness에 DB가 들어간다 (테스트로 확인)
+- **SecurityConfig는 두 경로만 정확히 연다** (`/actuator/health/**`가 아니다). `/actuator/health/db` 같은 구성 요소별 경로는 계속 막힌다. 응답은 지금처럼 상태만 담는다 (`show-details: never`)
+- **`/actuator/health`는 그대로 DB를 포함한다.** CI(api-schema)가 이 경로로 백엔드 준비를 기다린다
+- **이 PR을 매니페스트보다 먼저 머지한다.** `283b6ce` 이미지는 k8s 안에서 Boot가 두 경로를 만들어도 SecurityConfig가 막아서 probe 요청이 401로 끝난다. 그 태그로 probe를 걸면 백엔드가 계속 재시작된다. 매니페스트의 이미지 태그는 이 PR이 머지된 뒤 GHCR에 올라간 SHA로 쓴다
+- 테스트: `SecurityRulesIntegrationTest`(두 경로는 비로그인 200, `/actuator/health/db`·`ping`·POST는 막힘), `HealthProbeIntegrationTest`(DB health를 DOWN으로 바꿔 liveness는 200 UP, readiness와 `/actuator/health`는 503)
