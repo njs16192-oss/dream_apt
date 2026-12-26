@@ -196,6 +196,34 @@ done; echo
 ```
 그 1분 안에 **다른 네트워크(휴대폰 LTE 등)**에서 같은 요청을 하면 401이어야 한다. 429면 모든 사용자가 같은 IP로 세어지는 것이다 → 2단계의 Traefik Service와 Cloudflare 프록시를 다시 본다.
 
+**IP를 꾸미는 헤더로 한도를 피할 수 없는지** (`strip-forwarded` Middleware, ADR 012 5절 PR 2 기록)
+
+앱은 `Forwarded: for=...`를 `X-Forwarded-For`보다 먼저 믿는다. 바깥에서 보낸 두 헤더가 앱까지 가지 않아야 한다.
+두 확인 모두 **시작 전에 1분 넘게 기다린다.** 바로 앞 확인이 같은 IP 한도를 썼고, 다 차기까지 1분이 걸린다(6초에 1회씩).
+
+```bash
+# (a) 1분 넘게 기다린 뒤: 매번 다른 Forwarded → 11번째가 429
+sleep 70
+for i in $(seq 11); do
+  curl -sk -b "$J" -c "$J" -H "X-XSRF-TOKEN: $T" -H 'Content-Type: application/json' \
+    -H "Forwarded: for=203.0.113.$i" \
+    -d "{\"email\":\"fwd-check-$i@example.com\",\"password\":\"wrong-password\"}" \
+    -o /dev/null -w '%{http_code} ' https://$H/api/auth/login
+done; echo
+
+# (b) 다시 1분 넘게 기다린 뒤: 매번 다른 X-Forwarded-For → 11번째가 429
+sleep 70
+for i in $(seq 11); do
+  curl -sk -b "$J" -c "$J" -H "X-XSRF-TOKEN: $T" -H 'Content-Type: application/json' \
+    -H "X-Forwarded-For: 203.0.113.$i" \
+    -d "{\"email\":\"xff-check-$i@example.com\",\"password\":\"wrong-password\"}" \
+    -o /dev/null -w '%{http_code} ' https://$H/api/auth/login
+done; echo
+```
+- 기대: 두 줄 모두 `401 ×10, 429`
+- 실패: 11번 모두 401이면 꾸민 헤더가 앱까지 가서 요청마다 다른 IP로 세어진 것이다. (a)면 공개 Ingress의 `router.middlewares`에 `dreamapt-strip-forwarded@kubernetescrd`가 있는지와 Middleware가 있는지(`kubectl -n dreamapt get middleware`) 본다. (b)면 Traefik entryPoint에 `forwardedHeaders.trustedIPs`·`insecure`가 설정됐는지 본다
+- 첫 줄부터 429가 섞이면 1분을 덜 기다린 것이다. 1분 넘게 기다렸다 다시 한다
+
 ### 6-2. production 인증서로 바꾸기
 
 staging 확인이 끝나면 `infra/k8s/ingress.yaml`의 `cert-manager.io/cluster-issuer`를 `letsencrypt-production`으로 바꾸는 PR을 머지한 뒤:
