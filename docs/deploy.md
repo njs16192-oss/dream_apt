@@ -148,7 +148,7 @@ kubectl -n dreamapt get certificate,ingress
 ```
 
 - 백엔드는 시작이 느리다 (JVM + Flyway, 1 OCPU). startup probe가 5분까지 기다린다
-- 인증서는 staging으로 먼저 받는다. `kubectl -n dreamapt get certificate dreamapt-tls`가 `READY True`가 될 때까지 1~2분. 안 되면 `kubectl -n dreamapt describe certificaterequest,order,challenge`
+- 인증서는 staging으로 먼저 받는다(지금 파일은 production이다. 6-2의 메모 참고). `kubectl -n dreamapt get certificate dreamapt-tls`가 `READY True`가 될 때까지 1~2분. 안 되면 `kubectl -n dreamapt describe certificaterequest,order,challenge`
 
 ### 6-1. 확인 (staging, curl -k)
 
@@ -227,6 +227,8 @@ done; echo
 ### 6-2. production 인증서로 바꾸기
 
 staging 확인이 끝나면 `infra/k8s/ingress.yaml`의 `cert-manager.io/cluster-issuer`를 `letsencrypt-production`으로 바꾸는 PR을 머지한 뒤:
+(이 전환은 PR 6c에서 했다. 같은 PR의 `strip-forwarded` Middleware도 아래 apply로 함께 올라가므로, 인증서를 확인한 뒤 6-1의 "IP를 꾸미는 헤더" 확인 (a)·(b)를 한다.
+서버를 처음부터 다시 만들 때는 파일이 이미 production이다. 6단계에서 staging으로 먼저 보려면 apply 전에 이 주석만 잠시 `letsencrypt-staging`으로 바꾼다)
 
 ```bash
 kubectl apply -k infra/k8s -l app.kubernetes.io/name=ingress
