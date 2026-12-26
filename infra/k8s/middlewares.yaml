@@ -1,0 +1,29 @@
+# Traefik Middleware (k3s 기본 Traefik v3, traefik.io/v1alpha1). Ingress 주석에서 <네임스페이스>-<이름>@kubernetescrd로 붙인다
+#
+# 80 → 443. 공개 Ingress에 붙인다. https 요청에는 아무것도 하지 않는다.
+# Traefik 전체에 리다이렉트를 걸지 않는 것은 cert-manager의 HTTP-01 검증 Ingress(별도 리소스)를 건드리지 않으려는 것이다
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+  namespace: dreamapt
+  labels:
+    app.kubernetes.io/name: ingress
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+# 모든 요청에 403. 막는 Ingress(/api/admin, /actuator)에 붙인다.
+# 단일 노드 + externalTrafficPolicy: Local이라 Traefik이 보는 출발지는 실제 사용자 IP이고, 127.0.0.1일 수 없다
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: deny-all
+  namespace: dreamapt
+  labels:
+    app.kubernetes.io/name: ingress
+spec:
+  ipAllowList:
+    sourceRange:
+      - 127.0.0.1/32

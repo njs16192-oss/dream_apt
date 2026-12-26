@@ -1,0 +1,51 @@
+# 서버 배포 매니페스트 (ADR 012). 확인: kubectl kustomize infra/k8s
+# 적용 순서와 Secret 만들기는 docs/deploy.md. ArgoCD가 이 폴더를 감시하게 하는 것은 다음 PR
+#
+# 네임스페이스는 kustomize의 namespace 필드 대신 파일마다 적는다.
+# 그 필드를 쓰면 kube-system에 있어야 하는 traefik-config.yaml까지 dreamapt로 바뀐다
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - domain.yaml
+  - namespace.yaml
+  - backend-env.yaml
+  - postgres.yaml
+  - backend.yaml
+  - frontend.yaml
+  - middlewares.yaml
+  - ingress.yaml
+  - cluster-issuers.yaml
+  - traefik-config.yaml
+  - backup.yaml
+  - collect-daily-cronjob.yaml
+  - collect-weekly-cronjob.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: dreamapt
+    # selector에는 넣지 않는다. Deployment selector는 바꿀 수 없어서 나중에 라벨을 바꾸면 다시 만들어야 한다
+    includeSelectors: false
+
+images:
+  # 커밋 SHA 40자. backend·frontend는 늘 같은 SHA다 (release-images.yml)
+  - name: ghcr.io/njs16192-oss/dreamapt-backend
+    newTag: be6e962084e1ca6da69dcecbcdd6bfd54a8a2d56
+  - name: ghcr.io/njs16192-oss/dreamapt-frontend
+    newTag: be6e962084e1ca6da69dcecbcdd6bfd54a8a2d56
+  # 로컬·CI와 같은 digest (ADR 012 5절 DB 이미지). postgres와 백업 CronJob이 쓴다
+  - name: imresamu/postgis
+    digest: sha256:35fe7dceda62bfe7d2965b0ba78d915ff9f901b5e0466d633ecc58421b5b5210
+
+# 도메인을 domain.yaml 한 곳에서 Ingress 두 개로 넣는다
+replacements:
+  - source:
+      kind: ConfigMap
+      name: dreamapt-domain
+      fieldPath: data.host
+    targets:
+      - select:
+          kind: Ingress
+        fieldPaths:
+          - spec.rules.*.host
+          - spec.tls.*.hosts.*
