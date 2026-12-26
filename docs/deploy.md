@@ -148,7 +148,7 @@ kubectl -n dreamapt get certificate,ingress
 ```
 
 - 백엔드는 시작이 느리다 (JVM + Flyway, 1 OCPU). startup probe가 5분까지 기다린다
-- 인증서는 staging으로 먼저 받는다. `kubectl -n dreamapt get certificate dreamapt-tls`가 `READY True`가 될 때까지 1~2분. 안 되면 `kubectl -n dreamapt describe certificaterequest,order,challenge`
+- 인증서는 staging으로 먼저 받는다(지금 파일은 production이다. 6-2의 메모 참고). `kubectl -n dreamapt get certificate dreamapt-tls`가 `READY True`가 될 때까지 1~2분. 안 되면 `kubectl -n dreamapt describe certificaterequest,order,challenge`
 
 ### 6-1. 확인 (staging, curl -k)
 
@@ -196,9 +196,39 @@ done; echo
 ```
 그 1분 안에 **다른 네트워크(휴대폰 LTE 등)**에서 같은 요청을 하면 401이어야 한다. 429면 모든 사용자가 같은 IP로 세어지는 것이다 → 2단계의 Traefik Service와 Cloudflare 프록시를 다시 본다.
 
+**IP를 꾸미는 헤더로 한도를 피할 수 없는지** (`strip-forwarded` Middleware, ADR 012 5절 PR 2 기록)
+
+앱은 `Forwarded: for=...`를 `X-Forwarded-For`보다 먼저 믿는다. 바깥에서 보낸 두 헤더가 앱까지 가지 않아야 한다.
+두 확인 모두 **시작 전에 1분 넘게 기다린다.** 바로 앞 확인이 같은 IP 한도를 썼고, 다 차기까지 1분이 걸린다(6초에 1회씩).
+
+```bash
+# (a) 1분 넘게 기다린 뒤: 매번 다른 Forwarded → 11번째가 429
+sleep 70
+for i in $(seq 11); do
+  curl -sk -b "$J" -c "$J" -H "X-XSRF-TOKEN: $T" -H 'Content-Type: application/json' \
+    -H "Forwarded: for=203.0.113.$i" \
+    -d "{\"email\":\"fwd-check-$i@example.com\",\"password\":\"wrong-password\"}" \
+    -o /dev/null -w '%{http_code} ' https://$H/api/auth/login
+done; echo
+
+# (b) 다시 1분 넘게 기다린 뒤: 매번 다른 X-Forwarded-For → 11번째가 429
+sleep 70
+for i in $(seq 11); do
+  curl -sk -b "$J" -c "$J" -H "X-XSRF-TOKEN: $T" -H 'Content-Type: application/json' \
+    -H "X-Forwarded-For: 203.0.113.$i" \
+    -d "{\"email\":\"xff-check-$i@example.com\",\"password\":\"wrong-password\"}" \
+    -o /dev/null -w '%{http_code} ' https://$H/api/auth/login
+done; echo
+```
+- 기대: 두 줄 모두 `401 ×10, 429`
+- 실패: 11번 모두 401이면 꾸민 헤더가 앱까지 가서 요청마다 다른 IP로 세어진 것이다. (a)면 공개 Ingress의 `router.middlewares`에 `dreamapt-strip-forwarded@kubernetescrd`가 있는지와 Middleware가 있는지(`kubectl -n dreamapt get middleware`) 본다. (b)면 Traefik entryPoint에 `forwardedHeaders.trustedIPs`·`insecure`가 설정됐는지 본다
+- 첫 줄부터 429가 섞이면 1분을 덜 기다린 것이다. 1분 넘게 기다렸다 다시 한다
+
 ### 6-2. production 인증서로 바꾸기
 
 staging 확인이 끝나면 `infra/k8s/ingress.yaml`의 `cert-manager.io/cluster-issuer`를 `letsencrypt-production`으로 바꾸는 PR을 머지한 뒤:
+(이 전환은 PR 6c에서 했다. 같은 PR의 `strip-forwarded` Middleware도 아래 apply로 함께 올라가므로, 인증서를 확인한 뒤 6-1의 "IP를 꾸미는 헤더" 확인 (a)·(b)를 한다.
+서버를 처음부터 다시 만들 때는 파일이 이미 production이다. 6단계에서 staging으로 먼저 보려면 apply 전에 이 주석만 잠시 `letsencrypt-staging`으로 바꾼다)
 
 ```bash
 kubectl apply -k infra/k8s -l app.kubernetes.io/name=ingress
@@ -254,14 +284,28 @@ kubectl diff -k infra/k8s   # 출력 없음
 ### 주 1회 백업 내려받기
 
 백업 PVC는 노드 디스크(local-path)에 있다. 서버 디스크를 잃으면 같이 잃으므로 PC로 사본을 받는다.
+k3s local-path 폴더는 root만 들어갈 수 있어서 ubuntu 계정의 `scp`로는 읽지 못한다. `ssh`로 `sudo cat`을 실행해 출력을 PC 파일로 받는다.
 
 ```bash
-# 백업 PVC의 노드 경로
+# 1) 백업 PVC의 노드 경로
 PV=$(kubectl -n dreamapt get pvc postgres-backup -o jsonpath='{.spec.volumeName}')
 kubectl get pv "$PV" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}'; echo
-# PC에서
-scp '<서버>:<위 경로>/dreamapt-*.dump' /c/dreamapt-backup/server/
+
+# 2) PC(Git Bash)에서: 파일 이름을 보고 최신 것을 받는다
+B='<위 경로>'
+ssh <서버> "sudo ls -l '$B'"                 # dreamapt-YYYYMMDD-HHMM.dump (.tmp는 만드는 중인 것이라 받지 않는다)
+F='dreamapt-YYYYMMDD-HHMM.dump'
+mkdir -p /c/dreamapt-backup/server
+ssh <서버> "sudo cat '$B/$F'" > "/c/dreamapt-backup/server/$F"
+
+# 3) 온전한지 확인
+ssh <서버> "sudo sha256sum '$B/$F'"; sha256sum "/c/dreamapt-backup/server/$F"   # 두 값이 같아야 한다
+docker exec -i dreamapt-postgres pg_restore -f /dev/null < "/c/dreamapt-backup/server/$F" && echo OK   # 끝까지 읽힌다
+docker exec -i dreamapt-postgres pg_restore -l < "/c/dreamapt-backup/server/$F" | head -8         # 만든 시각·DB 이름
 ```
+- `ssh -t`는 쓰지 않는다. 터미널이 붙으면 줄바꿈이 바뀌어 바이너리 파일이 깨진다
+- 서버의 `sudo`가 비밀번호를 물으면 2)가 멈춘다. 그때는 서버에서 `sudo install -m 600 -o ubuntu "$B/$F" ~/"$F"`로 홈에 복사하고 `scp <서버>:"$F" ...`로 받은 뒤 서버의 사본을 지운다
+- `pg_restore -l`은 앞쪽 목차만 읽으므로 잘린 파일도 통과한다. 잘렸는지는 `sha256sum`과 `-f /dev/null`(전체 읽기)로 본다. 로컬 compose DB 컨테이너가 떠 있어야 하고, 서버와 같은 이미지(PostgreSQL 17)라 형식이 맞는다
 
 ### 관리 API
 

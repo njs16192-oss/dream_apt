@@ -159,7 +159,7 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 
 ### ⑨ 프록시 뒤 설정과 자원
 
-- **`server.forward-headers-strategy: framework`.** 앱 앞에 Traefik이 있으므로 앱이 보는 접속 IP는 Traefik이고, 요청은 http다. 이 설정을 켜면 `X-Forwarded-For`·`X-Forwarded-Proto`를 읽는다. 그래야 ⑧의 IP 기준이 실제 사용자 IP로 세고, 앱이 만드는 주소(Swagger 서버 주소 등)가 https가 된다
+- **`server.forward-headers-strategy: framework`.** 앱 앞에 Traefik이 있으므로 앱이 보는 접속 IP는 Traefik이고, 요청은 http다. 이 설정을 켜면 `X-Forwarded-For`·`X-Forwarded-Proto`를 읽는다(표준 `Forwarded` 헤더가 있으면 그쪽을 먼저 읽는다. Traefik에서 지운다, 5절 PR 2 기록). 그래야 ⑧의 IP 기준이 실제 사용자 IP로 세고, 앱이 만드는 주소(Swagger 서버 주소 등)가 https가 된다
 - **모든 Pod에 메모리 한도를 둔다.** 12 GB 한 대에 k3s, ArgoCD, cert-manager, PostGIS, 백엔드, 프론트, 배치가 함께 있다. 한 Pod가 메모리를 다 쓰면 노드 전체가 흔들린다
 - **백엔드는 768 MiB + `-XX:MaxRAMPercentage=75`다.** JVM 힙을 컨테이너 한도의 75%로 맞추고 나머지는 메타스페이스·스레드 등에 남긴다. 한도를 넘으면 k8s가 Pod를 죽이므로(OOMKilled) 힙을 한도보다 작게 둔다
 - **백엔드는 1개만 띄운다.** Flyway 마이그레이션은 지금처럼 앱 시작 때 돈다. 하나뿐이라 여러 Pod가 동시에 마이그레이션하는 일이 없고, ⑧의 메모리 카운터도 하나다
@@ -197,6 +197,9 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 - **시간은 Bucket4j `TimeMeter`로 받는다.** 운영은 `SYSTEM_NANOTIME`, 테스트는 직접 움직이는 시계다. 날짜용 `Clock` 빈 대신 경과 시간(나노초)을 바로 주는 쪽을 골랐다
 - **테스트 격리: 테스트용 `application.properties`에서 한도를 1만으로 올린다.** 통합 테스트들은 한 컨텍스트에서 같은 IP(127.0.0.1)로 가입·로그인을 반복한다. 한도 동작은 `AuthRateLimiterTest`(단위)와 `AuthRateLimitControllerTest`(MockMvc)가 ADR 숫자를 직접 넣어 검사한다
 - **`forward-headers-strategy: framework`는 `X-Forwarded-For`를 믿는다.** 앱에 Traefik을 거치지 않고 닿을 수 있으면 헤더를 꾸며 IP 한도를 피할 수 있다. 백엔드 Service는 ClusterIP라 Traefik만 닿고, Traefik은 믿지 않는 곳에서 온 `X-Forwarded-*`를 자기 값으로 덮는다
+  - **표준 `Forwarded` 헤더는 Traefik이 지우지 않는다 (PR 6c에서 보완).** Spring의 `ForwardedHeaderFilter`는 `Forwarded: for=...`를 `X-Forwarded-For`보다 먼저 읽는다(`ForwardedHeaderUtils.parseForwardedFor`). 그런데 Traefik v3.7.19는 바깥에서 온 `X-Forwarded-*`·`X-Real-Ip`만 지우거나 덮고 `Forwarded`는 그대로 넘긴다(`pkg/middlewares/forwardedheaders/forwarded_header.go`). 그래서 `Forwarded: for=` 값을 매번 바꾸면 IP 한도를 피할 수 있다. 서버에서 실제로 확인했다: IP 한도에 걸려 429가 나는 상태에서 `Forwarded`를 바꿔 보낸 5번이 모두 401이었다
+  - **Traefik Middleware `strip-forwarded`(`headers.customRequestHeaders.Forwarded: ""`, 빈 값 = 삭제)를 공개 Ingress에 붙여 지운다.** 앱 코드와 이미지는 그대로다. 앱에서 `Forwarded`를 무시하게 고치는 방법도 있지만, 바깥 헤더를 정리하는 일은 프록시 경계에서 하는 편이 맞고 이미지를 다시 만들 필요도 없다. 막는 Ingress는 403으로 끝나 앱에 닿지 않으므로 붙이지 않았다
+  - **로컬 docker에서 Traefik v3.7.19 + `traefik/whoami`로 확인했다.** 미들웨어가 없으면 `Forwarded`가 그대로 도착하고(대소문자를 바꾼 것, 여러 줄인 것 포함), 붙이면 모두 지워진다. 바깥에서 보낸 `X-Forwarded-For`·`X-Real-Ip`·`X-Forwarded-Host`·`X-Forwarded-Proto`는 Traefik 값으로 바뀌고, `X-Forwarded-Prefix`는 지워진다. 서버 확인 방법은 `docs/deploy.md` 6-1
 - **배포 때 확인할 것: k3s 기본 ServiceLB를 거치면 Traefik이 사용자 IP 대신 노드 IP를 볼 수 있다.** 그러면 모든 사용자가 같은 IP로 세어진다. Traefik Service의 `externalTrafficPolicy: Local` 필요 여부를 매니페스트 PR에서 확인한다
 
 ### 이미지와 로컬 전체 compose (PR 4)

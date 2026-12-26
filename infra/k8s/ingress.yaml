@@ -9,9 +9,10 @@ metadata:
   labels:
     app.kubernetes.io/name: ingress
   annotations:
-    # staging으로 발급을 확인한 뒤 letsencrypt-production으로 바꾼다 (docs/deploy.md)
-    cert-manager.io/cluster-issuer: letsencrypt-staging
-    traefik.ingress.kubernetes.io/router.middlewares: dreamapt-redirect-https@kubernetescrd
+    # staging으로 발급과 경로를 확인한 뒤 production으로 바꿨다 (docs/deploy.md 6-1, 6-2)
+    cert-manager.io/cluster-issuer: letsencrypt-production
+    # 80 → 443, 그리고 바깥에서 온 Forwarded 헤더 삭제 (middlewares.yaml)
+    traefik.ingress.kubernetes.io/router.middlewares: dreamapt-redirect-https@kubernetescrd,dreamapt-strip-forwarded@kubernetescrd
 spec:
   ingressClassName: traefik
   tls:
