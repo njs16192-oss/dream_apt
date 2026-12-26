@@ -1,6 +1,7 @@
 services:
   postgres:
-    image: postgis/postgis:17-3.5
+    # arm64 서버와 같은 이미지 (ADR 012 5절 DB 이미지). 태그는 읽기용이고 실제로는 digest로 받는다
+    image: imresamu/postgis:17-3.5@sha256:35fe7dceda62bfe7d2965b0ba78d915ff9f901b5e0466d633ecc58421b5b5210
     container_name: dreamapt-postgres
     environment:
       POSTGRES_DB: dreamapt

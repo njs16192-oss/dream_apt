@@ -214,3 +214,36 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 - **태그는 커밋 SHA 40자 하나다.** 한쪽만 바뀌어도 backend·frontend를 같은 SHA로 올려 매니페스트의 태그를 하나로 맞춘다
 - **이미지 빌드 파일이 바뀐 PR에서는 빌드만 해 본다.** 로그인과 push는 하지 않는다
 - **GHCR 패키지는 처음 올리면 비공개다.** k3s가 비밀값 없이 받도록 첫 실행 뒤 한 번만 공개로 바꾼다: GitHub 프로필 → Packages → `dreamapt-backend` → Package settings → Change visibility → Public. `dreamapt-frontend`도 같다. 다시 비공개로 되돌릴 수 없다
+
+### DB 이미지 (PR 6a)
+
+- **`postgis/postgis:17-3.5`를 `imresamu/postgis:17-3.5`로 바꿨다 (2026-12-20 결정).** 앞 이미지는 amd64뿐이라 ARM 서버에서 돌지 않는다 (PR 4). `imresamu/postgis`는 PostGIS Docker 이미지 관리자가 따로 올리는 멀티 아키텍처 이미지로, amd64·arm64가 같은 태그에 있다. 로컬·CI·Testcontainers·k8s가 모두 이 이미지를 써서 ④의 "로컬과 같은 이미지"를 지킨다
+- **태그 대신 digest로 받는다 (`17-3.5@sha256:35fe7dce…`).** 개인이 관리하는 커뮤니티 이미지라, 같은 태그에 다른 내용이 올라와도 모르고 받게 되는 일을 막는다. digest는 amd64·arm64를 묶은 목록(manifest list)의 것이라 두 아키텍처에 같은 값을 쓴다. 태그는 사람이 읽으라고 남긴다
+- **Testcontainers는 `이름:태그@digest` 형식을 받지 않아서(`not a valid Docker image name`) `imresamu/postgis@sha256:…`로 적는다**
+- **한계: 이 저장소는 Debian 태그를 다시 빌드하지 않는다.** 2026-12-26 기준 `17-3.5`의 마지막 갱신은 2025-09-01(PostgreSQL 17.6, PostGIS 3.5.3, Debian 12)이고, 계속 갱신되는 것은 alpine 태그뿐이다. alpine은 musl이라 glibc와 문자열 정렬이 달라서 고르지 않았다. DB는 ClusterIP로 클러스터 안에서만 닿으므로 PostgreSQL 마이너 패치가 늦는 것은 받아들인다. 패치가 필요해지면 공식 `postgres:17-bookworm`(멀티 아키텍처)에 `postgresql-17-postgis-3`를 설치한 이미지를 직접 만들어 GHCR에 올린다
+- **digest를 바꿀 때는** `docker buildx imagetools inspect imresamu/postgis:<태그>`의 맨 위 `Digest`를 docker-compose 2개, `ci.yml`, `TestcontainersConfiguration`, `infra/k8s`에 함께 넣는다
+
+**로컬 DB 전환.** 두 이미지는 PostgreSQL 메이저 버전(17)이 같아 데이터 디렉터리를 그대로 쓰지만, 베이스 OS가 다르다.
+
+| | 이전 `postgis/postgis:17-3.5` | 이후 `imresamu/postgis:17-3.5` |
+|---|---|---|
+| OS / glibc | Debian 11 / 2.31 | Debian 12 / 2.36 |
+| PostgreSQL / PostGIS | 17.5 / 3.5.2 | 17.6 / 3.5.3 |
+
+- **glibc가 바뀌면 문자열 정렬 규칙 버전이 바뀐다.** PostgreSQL의 기본 정렬(`en_US.utf8`)은 glibc가 정한다. 정렬 순서가 달라지면 텍스트 btree 인덱스가 실제 순서와 어긋나 조회가 틀릴 수 있다. 새 이미지로 띄우면 PostgreSQL이 `collation version mismatch` 경고를 낸다
+- **postgis 이미지는 첫 시작 때 PostGIS·topology·tiger_geocoder를 `POSTGRES_DB`와 `template_postgis` DB에 함께 설치한다.** postgis 하나만 올리면 나머지가 3.5.2로 남으므로 `postgis_extensions_upgrade()`로 설치된 것을 함께 올린다
+
+2026-12-26에 로컬 개발 DB(볼륨 `infra_pgdata`)를 이렇게 옮겼다.
+1. 백엔드와 다른 접속이 없는지 확인 (`pg_stat_activity`, 8080)
+2. 옛 이미지로 `pg_dump -Fc` → `C:\dreamapt-backup\dreamapt-local-20261226.dump` (레포 밖). 새 이미지의 임시 컨테이너에 복원해 행 수가 같은지 먼저 확인했다
+3. 이미지만 바꿔 `docker compose up -d` (볼륨 유지)
+4. DB 4개(`dreamapt`, `postgres`, `template1`, `template_postgis`)마다 `REINDEX DATABASE` → `ALTER DATABASE … REFRESH COLLATION VERSION` (2.31 → 2.36)
+5. `dreamapt`, `template_postgis`에서 `SELECT postgis_extensions_upgrade()` → 확장 3개 3.5.3
+
+결과: 테이블 10개(apt_complex 8,600, apt_trade 375,520, 유효 거래 357,769, new_high_event 2,390 등)의 행 수가 전환 전과 같다. public 인덱스 31개 모두 유효하고, 공간 쿼리가 GiST 인덱스를 탄다.
+
+**되돌리기: 옛 이미지로 바꾸기만 하면 안 된다.** 볼륨의 인덱스는 glibc 2.36 정렬로 다시 만들어졌고, 확장 카탈로그는 3.5.3이다. 옛 이미지(glibc 2.31, PostGIS 3.5.2 라이브러리)로 띄우면 인덱스 순서가 어긋나고 확장 버전이 라이브러리와 맞지 않는다. 그래서 백업을 새 볼륨에 복원한다.
+1. 지금 볼륨도 필요하면 먼저 `pg_dump`로 떠 둔다 (전환 뒤 쌓인 데이터)
+2. `docker-compose.yml`의 이미지를 옛 값으로 되돌리고 `docker compose -f infra/docker-compose.yml down` → `docker volume rm infra_pgdata` → `up -d` (빈 DB로 초기화)
+3. 이미지가 미리 만든 tiger·topology 스키마와 겹치므로 `DROP DATABASE dreamapt` → `CREATE DATABASE dreamapt TEMPLATE template0 OWNER dreamapt`
+4. `docker cp`로 덤프를 넣고 `pg_restore -U dreamapt -d dreamapt --no-owner --exit-on-error` → 행 수 비교
