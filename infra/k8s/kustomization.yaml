@@ -28,7 +28,8 @@ labels:
     includeSelectors: false
 
 images:
-  # 커밋 SHA 40자. backend·frontend는 늘 같은 SHA다 (release-images.yml)
+  # 커밋 SHA 40자. 머지 때마다 CI가 deploy 브랜치의 이 값을 바꾼다 (release-images.yml). 바뀐 앱만 올리므로 둘이 다를 수 있다.
+  # main의 값은 deploy 브랜치를 처음 만들 때의 시작값이고, 그 뒤로는 갱신되지 않는다 (ADR 012 5절 PR 7a)
   - name: ghcr.io/njs16192-oss/dreamapt-backend
     newTag: be6e962084e1ca6da69dcecbcdd6bfd54a8a2d56
   - name: ghcr.io/njs16192-oss/dreamapt-frontend
