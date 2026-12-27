@@ -8,7 +8,7 @@
 
 | 항목 | 결정 |
 |---|---|
-| 서버 | Oracle Cloud Always Free, Japan Central(Osaka), ARM `VM.Standard.A1.Flex` 2 OCPU · 12 GB, Ubuntu 24.04, 부트 볼륨 100 GB. 계정은 PAYG로 전환해 유휴 회수를 막는다 (무료 한도 안이면 0원). 자리가 없으면 Hetzner CAX21 (arm64라 이미지를 그대로 씀) |
+| 서버 | Oracle Cloud Always Free, Japan Central(Osaka), ARM `VM.Standard.A1.Flex` 2 OCPU · 12 GB, Ubuntu 24.04, 부트 볼륨 100 GB. 계정은 PAYG로 전환해 유휴 회수를 막는다 (무료 한도 안이면 0원). 자리가 없으면 Hetzner CAX21 (arm64라 이미지를 그대로 씀). **실제 VM은 1 OCPU · 6 GB다** (5절 자원) |
 | 도메인 | 직접 구매해서 Cloudflare DNS에 연결. A 레코드 → VM 공인 IP. 이름은 구현 때 정해 5절에 기록 |
 | 클러스터 | 단일 노드 k3s. 기본 Traefik을 Ingress로 쓰고, HTTPS는 cert-manager + Let's Encrypt |
 | 경로 공개 | Ingress 하나에서 `/api` → 백엔드, 나머지 → 프론트(nginx, SPA fallback). 80으로 오면 443으로 넘긴다. `/api/admin/**`과 `/actuator/health`는 Ingress 경로를 만들지 않는다. 관리 작업은 `kubectl port-forward`로 하고, health는 probe 전용. Swagger UI와 public API 문서는 지금처럼 공개 |
@@ -160,7 +160,7 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 ### ⑨ 프록시 뒤 설정과 자원
 
 - **`server.forward-headers-strategy: framework`.** 앱 앞에 Traefik이 있으므로 앱이 보는 접속 IP는 Traefik이고, 요청은 http다. 이 설정을 켜면 `X-Forwarded-For`·`X-Forwarded-Proto`를 읽는다(표준 `Forwarded` 헤더가 있으면 그쪽을 먼저 읽는다. Traefik에서 지운다, 5절 PR 2 기록). 그래야 ⑧의 IP 기준이 실제 사용자 IP로 세고, 앱이 만드는 주소(Swagger 서버 주소 등)가 https가 된다
-- **모든 Pod에 메모리 한도를 둔다.** 12 GB 한 대에 k3s, ArgoCD, cert-manager, PostGIS, 백엔드, 프론트, 배치가 함께 있다. 한 Pod가 메모리를 다 쓰면 노드 전체가 흔들린다
+- **모든 Pod에 메모리 한도를 둔다.** 한 대(계획은 12 GB, 실제는 6 GB)에 k3s, ArgoCD, cert-manager, PostGIS, 백엔드, 프론트, 배치가 함께 있다. 한 Pod가 메모리를 다 쓰면 노드 전체가 흔들린다
 - **백엔드는 768 MiB + `-XX:MaxRAMPercentage=75`다.** JVM 힙을 컨테이너 한도의 75%로 맞추고 나머지는 메타스페이스·스레드 등에 남긴다. 한도를 넘으면 k8s가 Pod를 죽이므로(OOMKilled) 힙을 한도보다 작게 둔다
 - **백엔드는 1개만 띄운다.** Flyway 마이그레이션은 지금처럼 앱 시작 때 돈다. 하나뿐이라 여러 Pod가 동시에 마이그레이션하는 일이 없고, ⑧의 메모리 카운터도 하나다
 
@@ -293,27 +293,31 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 - **`TZ=Asia/Seoul`**을 backend와 수집 CronJob이 함께 쓰는 ConfigMap(`backend-env`)에 둔다. `BATCH_*` 시각이 JVM 시간대로 기록된다 (ADR 006). 힙 비율(`JAVA_TOOL_OPTIONS`)도 여기 두어 OOMKilled가 나면 한 줄로 낮춘다
 - **CPU 한도는 두지 않는다.** 1 OCPU에서 한도를 걸면 JVM 시작이 크게 느려진다. 메모리 한도만 둔다
 
-**자원.** 지금 VM은 1 OCPU · 6 GB다 (①의 2 OCPU · 12 GB와 다르다). 쓸 수 있는 메모리는 약 5.6 GiB로 잡았다.
+**자원.** 지금 VM은 1 OCPU · 6 GB다 (①의 2 OCPU · 12 GB와 다르다). 2026-12-27에 서버에서 잰 값으로 고쳤다 (k3s v1.37.3+k3s1, ArgoCD 설치 전, 수집·백업이 돌지 않을 때). 노드 2070Mi가 35%이므로 쓸 수 있는 메모리는 약 5.8Gi(5914Mi)다.
 
-| 항목 | request | limit / 예상 |
+| 항목 | request | limit | 실측 |
+|---|---|---|---|
+| OS + k3s + coredns·metrics-server·local-path 등 | | | ~1443Mi (노드 합계에서 아래를 뺀 값) |
+| Traefik | | 없음 | 24Mi |
+| cert-manager (3개) | | 없음 | 55Mi |
+| postgres (`shared_buffers=256MB`) | 512Mi | 1Gi | 238Mi |
+| backend | 768Mi | 768Mi | 307Mi |
+| frontend | 32Mi | 64Mi | 3Mi |
+| **노드 합계 (ArgoCD 전)** | | | **2070Mi (35%)** |
+| ArgoCD 4개 (PR 7b) | 512Mi | 1152Mi | 서버 설치 뒤 기입. 로컬 k3s(amd64)에서 ~300Mi |
+| 수집 CronJob | 512Mi | 768Mi | |
+| 백업 CronJob | 64Mi | 256Mi | |
+
+limit이 있는 Pod가 모두 한도까지 쓴다고 보면 (limit이 없는 것은 실측값으로):
+
+| 경우 | 합계 | 5.8Gi 안인가 |
 |---|---|---|
-| OS + sshd | | ~350Mi |
-| k3s (apiserver·kubelet·containerd·sqlite) | | ~600Mi |
-| coredns·metrics-server·local-path·Traefik·svclb | | ~250Mi |
-| cert-manager (3개) | | ~150Mi |
-| ArgoCD 최소 구성 (PR 7) | | ~700Mi |
-| **시스템 소계** | | **~2.05Gi** |
-| postgres (`shared_buffers=256MB`) | 512Mi | 1Gi |
-| backend | 768Mi | 768Mi |
-| frontend | 32Mi | 64Mi |
-| **평소 합계** | | **~3.9Gi** |
-| 수집 CronJob | 512Mi | 768Mi |
-| 백업 CronJob | 64Mi | 256Mi |
-| 수집 하나 + 백업이 겹칠 때 | | ~4.9Gi |
-| 최악 (daily·weekly·백업이 모두 겹침) | | ~5.65Gi |
+| 평소 | ~4.4Gi | 예 |
+| 수집 하나 + 백업 | ~5.4Gi | 예 |
+| daily + weekly + 백업이 모두 겹침 | ~6.2Gi | **아니오** |
 
 - 그래서 시각을 나눴다: **백업 03:00, daily 06:00, weekly 일요일 07:00 (KST, ADR 005).** 앱의 중복 실행 막기는 같은 mode끼리만이라, daily와 weekly가 겹치는 것은 시각으로 피한다
-- 시스템 몫은 경험치다. 설치 뒤 `free -m`·`kubectl top`으로 다시 재서 고친다. 빠듯하면 ArgoCD를 core 모드로 줄인다 (PR 7)
+- ArgoCD를 붙인 뒤 다시 재서 표를 채운다. 빠듯하면 ArgoCD를 화면 없는 core 모드로 줄인다
 - **힙 75%면 768Mi 중 힙 밖이 192Mi뿐이다.** 배포 뒤 OOMKilled를 확인하고, 나면 비율을 65%로 낮춘다 (deploy.md 8)
 
 **그 밖**
@@ -349,3 +353,24 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 - **`concurrency` 대신 push 재시도로 순서를 지킨다.** concurrency는 대기 중인 실행을 하나만 남겨서, 늦게 끝난 옛 커밋이 새 커밋의 배포를 취소할 수 있다. force push를 하지 않으므로 다른 실행이 먼저 올리면 push가 거절되고, 그때 처음부터 다시 계산한다. 이미 배포된 커밋과 같거나 오래됐으면 건너뛴다. **5번 모두 실패하면 job이 실패로 끝난다**
 - **push 권한(`contents: write`)은 `deploy` job에만 있다.** 이미지를 만드는 job은 계속 읽기 권한이고 checkout에 토큰을 남기지 않는다
 - 시험: `bash infra/deploy/test-update-deploy-branch.sh` (임시 Git 저장소를 쓰므로 GitHub는 건드리지 않는다)
+
+### ArgoCD (PR 7b)
+
+[`infra/argocd`](../../infra/argocd)와 [`docs/deploy.md`](../deploy.md) 9단계·운영 메모.
+
+- **공식 `install.yaml` v3.6.7을 URL로 고정하고 kustomize로 덧댄다.** 매니페스트가 3만 줄이 넘어 레포에 복사하지 않는다. 지원 표에 k8s 1.34~1.37이 있어 서버의 v1.37.3과 맞다
+- **6 GB에 맞춰 줄였다.** dex·notifications·applicationset은 replicas 0. 나머지 4개에 메모리 requests/limits를 주고(공식에는 없음) 동시 처리 수를 낮췄다
+- **화면은 Ingress로 열지 않고 port-forward로만 본다.** ArgoCD는 클러스터의 모든 권한을 가진다
+- **ArgoCD 자신과 Application은 손으로 적용한다.** ArgoCD가 자기 자신을 관리하게 하면(app of apps) 잘못된 커밋이 ArgoCD까지 망가뜨릴 수 있고, 하나뿐인 앱에는 이득이 적다
+- **자동 동기화 + `selfHeal: true`** (재승 결정). 옛 습관대로 main을 apply해 옛 태그로 돌아가는 실수를 바로잡는다. 대신 DB 복원처럼 손으로 내려야 할 때는 자동 동기화를 먼저 끈다
+- **`prune: false`로 시작한다.** Git에서 파일을 지워도 서버 것은 남고 OutOfSync로 보인다
+- **지우면 데이터를 잃는 것(Namespace, postgres StatefulSet, 백업 PVC)에는 `Prune=false,Delete=false`를 붙였다.** Application에는 하위 리소스를 함께 지우는 finalizer를 넣지 않는다. postgres 데이터 PVC는 StatefulSet이 만든 것이라 Git에 없다. 이 주석은 ArgoCD만 막고 `kubectl delete`는 막지 못한다
+- **Secret(`dreamapt-db`, `dreamapt-api-keys`)은 Git에 없어서 ArgoCD가 건드리지 않는다**
+- **한계: `deploy`에 push할 수 있으면 클러스터를 바꿀 수 있다.** 기본 프로젝트(`default`)는 리소스 종류를 제한하지 않는다. `deploy`에는 PR 검사가 없으므로 삭제·force push만이라도 ruleset으로 막는 것을 권한다
+
+**로컬에서 확인한 것 (2026-12-27).** 서버와 같은 k3s v1.37.3(docker, amd64)에 main을 손으로 적용한 뒤 ArgoCD를 붙였다. 서버 적용은 머지 뒤 재승이 한다.
+- 리소스 20개 모두 `Synced`. HelmChartConfig(kube-system)·ClusterIssuer·`volumeClaimTemplates`도 OutOfSync로 남지 않아 `ignoreDifferences`가 필요 없다. 연결할 때와 보호 주석이 추가될 때 Pod가 다시 뜨지 않았다
+- selfHeal: `scale 0`과 이미지 변경이 몇 초 만에 되돌아왔다. `enabled: false`로 끄면 그대로 유지됐고, `application.yaml`을 다시 apply해도 켜지지 않았다 (patch로 켠다)
+- 삭제: prune을 켠 수동 Sync와 finalizer를 붙인 삭제에도 보호한 3개와 DB 데이터는 남았다. finalizer 없이 Application과 ArgoCD를 지우면 앱 리소스와 Pod가 그대로다
+- 메모리(현재 / 최고): controller 213 / 227Mi, repo-server 36 / 46Mi, server 43 / 49Mi, redis 6 / 11Mi
+- 확인하지 못한 것: 앱 이미지가 arm64뿐이라 로컬에서는 backend·frontend가 뜨지 않는다. cert-manager는 운영 도메인의 발급 한도를 쓰지 않으려고 CRD만 넣었다. 둘의 `Healthy`는 서버에서 본다

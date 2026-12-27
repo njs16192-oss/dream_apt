@@ -6,3 +6,6 @@ metadata:
   labels:
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/enforce-version: latest
+  annotations:
+    # ArgoCD가 지우지 못하게 한다. 네임스페이스를 지우면 안의 것이 모두(DB 데이터 포함) 사라진다
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false

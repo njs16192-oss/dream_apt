@@ -1,7 +1,12 @@
 # 서버 배포 순서 (k3s, dreamapt.dev)
 
 처음 한 번 서버에 올리는 순서다. 구조와 이유는 [ADR 012](adr/012-deploy.md), 매니페스트는 [`infra/k8s`](../infra/k8s)에 있다.
-ArgoCD를 붙이기 전(PR 7)까지는 아래 명령으로 직접 적용한다.
+**평소 배포는 손으로 하지 않는다.** main에 머지하면 CI가 `deploy` 브랜치에 이미지 태그를 커밋하고 ArgoCD가 서버에 반영한다 ([배포 확인](#배포-확인)). 아래 1~9단계는 서버를 처음 만들거나 새로 만들 때만 쓴다. 이미 앱이 돌고 있는 서버에 ArgoCD만 붙일 때는 9단계만 한다.
+
+> **`kubectl apply -k infra/k8s`를 쓰지 않는다.** main의 이미지 태그는 갱신되지 않아서(ADR 012 5절 PR 7a) 옛 이미지로 돌아간다. 손으로 적용할 때는 늘 `deploy` 브랜치 기준의 `$K`를 쓴다.
+> ```bash
+> K='https://github.com/njs16192-oss/dream_apt//infra/k8s?ref=deploy'
+> ```
 
 | 단계 | 내용 |
 |---|---|
@@ -14,6 +19,7 @@ ArgoCD를 붙이기 전(PR 7)까지는 아래 명령으로 직접 적용한다.
 | 6 | backend · frontend · Ingress → staging 인증서로 확인 → production |
 | 7 | CronJob (백업, 수집) |
 | 8 | 배포 뒤 확인 |
+| 9 | ArgoCD 설치와 연결 |
 
 명령은 PC의 Git Bash 기준이다. 컨테이너 안 경로(`/tmp/...`)를 쓰는 명령은 Git Bash가 Windows 경로로 바꾸지 않게 먼저 `export MSYS_NO_PATHCONV=1`을 한다.
 
@@ -53,7 +59,7 @@ kubectl apply -f infra/k8s/traefik-config.yaml
 kubectl -n kube-system get svc traefik -o jsonpath='{.spec.externalTrafficPolicy}'; echo   # Local
 ```
 
-이 파일은 이미지가 없어서 kustomize를 거치지 않아도 된다.
+이 파일은 이미지가 없어서 kustomize를 거치지 않아도 되고, main의 것을 그대로 써도 된다 (3단계의 `namespace.yaml`도 같다).
 
 ## 3. 네임스페이스 + Secret
 
@@ -87,7 +93,8 @@ unset K1 K2 K3
 이미지 digest는 kustomize가 넣으므로 `-f`가 아니라 `-k`에 라벨로 골라서 적용한다.
 
 ```bash
-kubectl apply -k infra/k8s -l app.kubernetes.io/name=postgres
+K='https://github.com/njs16192-oss/dream_apt//infra/k8s?ref=deploy'
+kubectl apply -k "$K" -l app.kubernetes.io/name=postgres
 kubectl -n dreamapt rollout status sts/postgres --timeout=5m
 kubectl -n dreamapt logs postgres-0 | tail -5   # database system is ready to accept connections
 ```
@@ -141,14 +148,16 @@ kubectl -n dreamapt exec postgres-0 -- rm /tmp/restore.dump
 ## 6. backend · frontend · Ingress
 
 ```bash
-kubectl apply -k infra/k8s -l 'app.kubernetes.io/name in (backend,frontend,ingress,letsencrypt)'
+# staging 인증서로 먼저 확인하려고 issuer만 바꿔서 적용한다 (6-2에서 production으로)
+kubectl kustomize "$K" | sed 's/cluster-issuer: letsencrypt-production/cluster-issuer: letsencrypt-staging/' |
+  kubectl apply -l 'app.kubernetes.io/name in (backend,frontend,ingress,letsencrypt)' -f -
 kubectl -n dreamapt rollout status deploy/backend --timeout=6m
 kubectl -n dreamapt logs deploy/backend | grep -E "Migrating|Successfully applied|up to date|Started"
 kubectl -n dreamapt get certificate,ingress
 ```
 
 - 백엔드는 시작이 느리다 (JVM + Flyway, 1 OCPU). startup probe가 5분까지 기다린다
-- 인증서는 staging으로 먼저 받는다(지금 파일은 production이다. 6-2의 메모 참고). `kubectl -n dreamapt get certificate dreamapt-tls`가 `READY True`가 될 때까지 1~2분. 안 되면 `kubectl -n dreamapt describe certificaterequest,order,challenge`
+- 인증서는 staging으로 먼저 받는다. Git의 파일은 production이라 위 명령이 적용할 때만 바꾼다. `kubectl -n dreamapt get certificate dreamapt-tls`가 `READY True`가 될 때까지 1~2분. 안 되면 `kubectl -n dreamapt describe certificaterequest,order,challenge`
 
 ### 6-1. 확인 (staging, curl -k)
 
@@ -226,12 +235,10 @@ done; echo
 
 ### 6-2. production 인증서로 바꾸기
 
-staging 확인이 끝나면 `infra/k8s/ingress.yaml`의 `cert-manager.io/cluster-issuer`를 `letsencrypt-production`으로 바꾸는 PR을 머지한 뒤:
-(이 전환은 PR 6c에서 했다. 같은 PR의 `strip-forwarded` Middleware도 아래 apply로 함께 올라가므로, 인증서를 확인한 뒤 6-1의 "IP를 꾸미는 헤더" 확인 (a)·(b)를 한다.
-서버를 처음부터 다시 만들 때는 파일이 이미 production이다. 6단계에서 staging으로 먼저 보려면 apply 전에 이 주석만 잠시 `letsencrypt-staging`으로 바꾼다)
+staging 확인이 끝나면 Git에 있는 그대로(production) 다시 적용한다.
 
 ```bash
-kubectl apply -k infra/k8s -l app.kubernetes.io/name=ingress
+kubectl apply -k "$K" -l app.kubernetes.io/name=ingress
 # staging 인증서를 지워야 새로 받는다
 kubectl -n dreamapt delete secret dreamapt-tls
 kubectl -n dreamapt get certificate dreamapt-tls -w   # READY True
@@ -243,7 +250,7 @@ curl -sv https://$H/ -o /dev/null 2>&1 | grep -i issuer   # Let's Encrypt (STAGI
 ## 7. CronJob
 
 ```bash
-kubectl apply -k infra/k8s -l 'app.kubernetes.io/name in (backup,collect-daily,collect-weekly)'
+kubectl apply -k "$K" -l 'app.kubernetes.io/name in (backup,collect-daily,collect-weekly)'
 kubectl -n dreamapt get cronjob
 
 # 백업을 바로 한 번 돌려 본다
@@ -251,8 +258,8 @@ kubectl -n dreamapt create job backup-manual-$(date +%s) --from=cronjob/postgres
 kubectl -n dreamapt logs -l app.kubernetes.io/name=backup --tail=5   # 새 dreamapt-YYYYMMDD-HHMM.dump
 
 # 마지막으로 전체를 한 번 적용하고 차이가 없는지 본다
-kubectl apply -k infra/k8s
-kubectl diff -k infra/k8s   # 출력 없음
+kubectl apply -k "$K"
+kubectl diff -k "$K"   # 출력 없음
 ```
 
 | CronJob | 시각 (KST) | 비고 |
@@ -271,15 +278,133 @@ kubectl diff -k infra/k8s   # 출력 없음
   # 노드에서: 커널이 죽인 프로세스 (CronJob Pod처럼 이미 지워진 것도 남는다)
   sudo dmesg -T | grep -iE 'oom-kill|killed process'
   ```
-  `LAST`가 `OOMKilled`면 `infra/k8s/backend-env.yaml`의 `JAVA_TOOL_OPTIONS`를 `-XX:MaxRAMPercentage=65`로 낮춘다 (수집 CronJob도 같은 ConfigMap을 쓴다). 낮춰도 나면 힙 사용량을 보고 한도를 다시 정한다
+  `LAST`가 `OOMKilled`면 `infra/k8s/backend-env.yaml`의 `JAVA_TOOL_OPTIONS`를 `-XX:MaxRAMPercentage=65`로 낮추는 PR을 머지한다 (수집 CronJob도 같은 ConfigMap을 쓴다). ConfigMap만 바뀌면 Pod가 다시 뜨지 않으므로, 반영된 뒤 `kubectl -n dreamapt rollout restart deploy/backend`를 한다. 낮춰도 나면 힙 사용량을 보고 한도를 다시 정한다
 - [ ] **메모리 합계가 표 안이다.** `kubectl top pods -A`, 노드에서 `free -m`. ADR 012 5절 표와 다르면 표를 실제 값으로 고친다
 - [ ] **재시작 0.** `kubectl -n dreamapt get pods`의 RESTARTS. backend가 재시작했으면 `kubectl -n dreamapt describe pod -l app.kubernetes.io/name=backend`에서 probe 실패인지 본다
 - [ ] **첫 daily 수집 뒤** Job 종료 코드(`kubectl -n dreamapt get jobs`)와 `BATCH_JOB_EXECUTION`의 시작 시각이 KST인지
 - [ ] **인증서 만료일.** ACME email을 적지 않아 만료 안내 메일이 오지 않는다. `kubectl -n dreamapt get certificate dreamapt-tls -o jsonpath='{.status.notAfter}'`. cert-manager가 만료 30일 전에 갱신한다
 
+## 9. ArgoCD 설치와 연결
+
+앱이 떠 있는 상태에서 붙인다. ArgoCD는 이미 있는 리소스를 다시 만들지 않고 이어받는다. 연결할 때 `deploy`의 태그가 서버의 태그와 같으면 Pod도 다시 뜨지 않는다 (로컬 k3s에서 확인).
+
+```bash
+# 0) 연결하면 바뀔 내용. 주석(annotation)만 다르거나 출력이 없어야 한다. 이미지 태그가 다르면 연결할 때 그 앱이 다시 뜬다
+K='https://github.com/njs16192-oss/dream_apt//infra/k8s?ref=deploy'
+kubectl diff -k "$K"
+
+# 1) 설치 (v3.6.7). 일반 apply는 ApplicationSet CRD가 커서 실패하므로 --server-side를 쓴다
+kubectl apply -k infra/argocd --server-side --force-conflicts
+kubectl -n argocd rollout status deploy/argocd-server --timeout=5m
+kubectl -n argocd rollout status deploy/argocd-repo-server --timeout=5m
+kubectl -n argocd rollout status sts/argocd-application-controller --timeout=5m
+kubectl -n argocd get pods   # 4개 Running (dex·notifications·applicationset은 0개로 꺼 둠)
+
+# 2) 메모리를 보고 여유가 있으면 연결한다
+kubectl top node; kubectl -n argocd top pods
+
+# 3) 연결. 적용하면 바로 자동 동기화가 시작된다
+kubectl apply -f infra/argocd/application.yaml
+kubectl -n argocd get app dreamapt -w   # Synced / Healthy
+```
+
+- `Synced`인데 `Progressing`이 오래 가면 아직 준비되지 않은 리소스가 있는 것이다. 백업 PVC는 백업이 한 번 돌 때까지 `Pending`이라 그렇게 보일 수 있다
+- 연결한 뒤 ADR 012 5절 메모리 표의 ArgoCD 실측 칸을 채운다
+
+### 화면(UI)과 첫 비밀번호
+
+Ingress로 열지 않는다. port-forward로만 본다.
+
+```bash
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+kubectl -n argocd port-forward svc/argocd-server 18443:443
+# 다른 창에서 https://localhost:18443 (자체 서명 인증서라 브라우저 경고를 넘어간다). 사용자 admin
+```
+
+첫 로그인 뒤 User Info → Update Password에서 비밀번호를 바꾸고, 첫 비밀번호 Secret을 지운다.
+
+```bash
+kubectl -n argocd delete secret argocd-initial-admin-secret
+```
+
 ---
 
 ## 운영 메모
+
+### 배포 확인
+
+main 머지 → CI → `Release images`(이미지 2개 → `deploy` 커밋) → ArgoCD가 2~3분 안에 반영한다. backend 태그가 바뀐 배포는 1~2분 멈춘다 (Recreate).
+
+```bash
+git fetch origin deploy && git log -3 origin/deploy          # 무엇이 배포됐나 (Main-SHA, 앱별 태그)
+kubectl -n argocd get app dreamapt                            # Synced / Healthy
+kubectl -n argocd get app dreamapt -o jsonpath='{.status.sync.revision}'; echo   # origin/deploy와 같은 커밋
+kubectl -n dreamapt get deploy -o wide                        # 실제 이미지
+
+# 기다리지 않고 바로 Git을 보게 하기
+kubectl -n argocd annotate app dreamapt argocd.argoproj.io/refresh=normal --overwrite
+```
+
+- 서버에서 손으로 바꾼 것(`scale`, `edit`, 옛 태그 apply)은 몇 초 안에 Git대로 되돌아간다 (`selfHeal: true`). 바꾸고 싶으면 main에 PR로 고친다. `rollout restart`는 되돌리지 않는다
+- **Git에서 매니페스트를 지워도 서버 것은 남고 `OutOfSync`로 보인다** (`prune: false`). 확인한 뒤 `kubectl delete`로 직접 지운다
+- 메모리·이미지 받기 실패 같은 것은 `kubectl -n dreamapt describe pod`로 본다. ArgoCD는 적용까지만 한다
+- 배포가 안 올라오면 GitHub Actions `Release images`의 `deploy` job부터 본다. push가 5번 모두 거절되면 job이 실패로 끝난다
+
+### 롤백
+
+`deploy` 브랜치의 태그를 되돌린다. ArgoCD 화면의 Rollback은 자동 동기화가 켜져 있으면 쓸 수 없다.
+
+```bash
+git fetch origin deploy
+git worktree add ../dreamapt-deploy deploy     # deploy를 옆 폴더에 꺼낸다
+cd ../dreamapt-deploy && git pull
+
+# 태그나 매니페스트가 바뀐 커밋만 본다. 문서만 고친 머지는 빈 커밋이라 되돌릴 것이 없다
+git log --oneline -5 -- infra/k8s
+git revert --no-edit <문제가 된 커밋>
+# 그 뒤의 배포와 충돌하면 git revert --abort 하고, infra/k8s/kustomization.yaml의 그 앱 newTag를 옛 SHA로 고쳐 커밋한다
+#   (메시지에 Main-SHA는 적지 않는다)
+
+git push origin deploy
+cd - && git worktree remove ../dreamapt-deploy
+```
+
+**다음 머지 때 어떻게 되나**
+- **이미지 태그**: 되돌린 앱의 코드가 main에서 다시 바뀔 때까지 옛 태그가 유지된다. 다른 앱이나 문서만 바뀐 머지는 건드리지 않는다. 그 앱의 코드가 바뀌면 새 태그가 되므로, **고치는 커밋을 먼저 머지해야 한다.** 문제의 코드가 남은 채 그 앱의 다른 곳을 고치면 문제도 다시 배포된다
+- **매니페스트**: 매번 main의 `infra/k8s`로 덮인다. 매니페스트가 문제였으면 main에서도 되돌려야 한다
+- **DB**: 되돌아가지 않는다. 문제의 배포에 Flyway 마이그레이션이 있었으면 옛 코드가 새 스키마에서 도는지 먼저 본다
+
+### ArgoCD 잠시 끄기
+
+DB 복원처럼 손으로 바꾼 상태를 유지해야 할 때 쓴다. 끄지 않으면 `scale --replicas=0`이 몇 초 만에 되돌아간다.
+
+```bash
+# 끄기
+kubectl -n argocd patch app dreamapt --type merge -p '{"spec":{"syncPolicy":{"automated":{"enabled":false}}}}'
+# 지금 상태
+kubectl -n argocd get app dreamapt -o jsonpath='{.spec.syncPolicy.automated}'; echo
+# 다시 켜기. 그동안 손으로 바꾼 것은 Git대로 돌아간다
+kubectl -n argocd patch app dreamapt --type merge -p '{"spec":{"syncPolicy":{"automated":{"enabled":true}}}}'
+```
+
+**`kubectl apply -f infra/argocd/application.yaml`로는 다시 켜지지 않는다.** 파일에 `enabled`가 없어서 `false`가 그대로 남는다. 꺼 둔 동안에는 머지해도 배포되지 않으니 켜는 것을 잊지 않는다.
+
+### ArgoCD 지우기 (서비스는 그대로)
+
+Application을 **먼저** 지우고 ArgoCD를 지운다.
+
+```bash
+# finalizer가 없어야 한다 (출력 없음). 있으면 하위 리소스까지 지워진다
+kubectl -n argocd get app dreamapt -o jsonpath='{.metadata.finalizers}'; echo
+kubectl -n argocd delete app dreamapt
+kubectl -n dreamapt get pods                  # 그대로 있다
+kubectl delete -k infra/argocd                # argocd 네임스페이스와 CRD까지
+```
+
+- **화면에서 지울 때는 꼭 Non-cascading을 고른다.** 다른 방식은 finalizer를 붙여 backend·frontend·Ingress까지 지운다. 명령으로 지우는 쪽을 권한다
+- 잘못 지워도 Namespace, postgres StatefulSet, 백업 PVC는 `Delete=false` 주석 때문에 남는다. postgres 데이터 PVC(`data-postgres-0`)는 StatefulSet이 만든 것이라 Git에도 ArgoCD 관리 대상에도 없고, 역시 남는다
+- **`kubectl delete ns dreamapt`는 이 주석으로 막지 못한다.** 데이터 PVC와 백업 PVC가 함께 지워지고, local-path는 노드의 파일까지 지운다
+- 지운 뒤에는 자동 배포가 없다. 손으로 적용할 때는 `kubectl apply -k "$K"`(deploy 기준)를 쓴다
 
 ### 주 1회 백업 내려받기
 
@@ -318,4 +443,7 @@ kubectl -n dreamapt port-forward svc/backend 18080:8080
 
 ### 백업에서 복원
 
-5-2와 같다. 덤프 파일만 서버 백업으로 바꾼다. 복원 전에 `kubectl -n dreamapt scale deploy/backend --replicas=0`으로 백엔드를 내리고, 끝나면 1로 올린다.
+1. **ArgoCD 자동 동기화를 끈다** ([ArgoCD 잠시 끄기](#argocd-잠시-끄기)). 끄지 않으면 복원 중에 backend가 다시 뜬다
+2. backend를 내린다: `kubectl -n dreamapt scale deploy/backend --replicas=0`. 수집·백업 CronJob 시각(03:00, 06:00, 일요일 07:00)도 피한다
+3. 5-2대로 복원한다. 덤프 파일만 서버 백업으로 바꾼다
+4. 행 수를 확인한 뒤 자동 동기화를 다시 켠다. backend는 ArgoCD가 1개로 되돌린다

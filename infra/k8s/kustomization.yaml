@@ -1,5 +1,6 @@
 # 서버 배포 매니페스트 (ADR 012). 확인: kubectl kustomize infra/k8s
-# 적용 순서와 Secret 만들기는 docs/deploy.md. ArgoCD가 이 폴더를 감시하게 하는 것은 다음 PR
+# 서버에는 deploy 브랜치의 이 폴더를 ArgoCD가 적용한다 (infra/argocd). main의 이 폴더를 손으로 apply하지 않는다 (옛 태그로 돌아간다)
+# 서버를 처음 만들 때의 순서와 Secret 만들기는 docs/deploy.md
 #
 # 네임스페이스는 kustomize의 namespace 필드 대신 파일마다 적는다.
 # 그 필드를 쓰면 kube-system에 있어야 하는 traefik-config.yaml까지 dreamapt로 바뀐다
