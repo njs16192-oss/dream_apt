@@ -6,6 +6,9 @@ metadata:
   namespace: dreamapt
   labels:
     app.kubernetes.io/name: backup
+  annotations:
+    # ArgoCD가 지우지 못하게 한다. local-path는 PVC를 지우면 노드의 백업 파일도 지운다
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   storageClassName: local-path
   accessModes: ["ReadWriteOnce"]
