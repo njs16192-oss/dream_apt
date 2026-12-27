@@ -1,0 +1,113 @@
+# PostGIS 1개 + PVC (ADR 012 ④). 이미지는 로컬·CI와 같은 것으로, digest는 kustomization.yaml의 images에서 고정한다
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: dreamapt
+  labels:
+    app.kubernetes.io/name: postgres
+spec:
+  # headless: StatefulSet Pod에 고정 이름을 준다. 클러스터 안에서만 닿는다 (바깥 노출 없음)
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: dreamapt
+  labels:
+    app.kubernetes.io/name: postgres
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+    spec:
+      # Service 이름이 postgres라서, 켜 두면 POSTGRES_PORT=tcp://... 같은 변수가 자동으로 들어간다
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      # 종료 때 체크포인트를 마칠 시간
+      terminationGracePeriodSeconds: 60
+      # 공식 entrypoint는 root가 아니어도 돈다. 이미지의 postgres 사용자(999)로 실행한다.
+      # local-path가 만드는 디렉터리는 0777이라 그 아래 PGDATA를 999가 만들 수 있다 (fsGroup은 local-path에서 적용되지 않음)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: imresamu/postgis:17-3.5
+          # 이미지 CMD(postgres)를 대신하므로 postgres부터 적는다
+          args: ["postgres", "-c", "shared_buffers=256MB"]
+          env:
+            - name: POSTGRES_DB
+              value: dreamapt
+            - name: POSTGRES_USER
+              value: dreamapt
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dreamapt-db
+                  key: password
+            # 볼륨 바로 아래가 아니라 하위 폴더. entrypoint가 0700으로 만들 수 있어야 한다
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          # 첫 초기화 때 뜨는 임시 서버는 소켓으로만 듣는다. TCP로 물어야 진짜 서버가 떴을 때만 성공한다
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "dreamapt", "-d", "dreamapt"]
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "dreamapt", "-d", "dreamapt"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "dreamapt", "-d", "dreamapt"]
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: postgres
+      spec:
+        storageClassName: local-path
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            # local-path는 크기를 강제하지 않는다. 부트 볼륨(100 GB)을 나눠 쓴다
+            storage: 20Gi

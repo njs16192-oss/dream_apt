@@ -1,0 +1,37 @@
+# Let's Encrypt 발급자 (cert-manager). 클러스터 범위 리소스라 네임스페이스가 없다.
+# cert-manager CRD가 먼저 있어야 적용된다. 설치 순서는 docs/deploy.md
+#
+# ACME email은 적지 않는다 (선택 항목). 공개 레포라 개인 이메일을 남기지 않는다.
+# 대신 만료 안내 메일을 받지 못하므로 인증서 만료는 cert-manager의 자동 갱신과 배포 뒤 확인에 맡긴다
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+  labels:
+    app.kubernetes.io/name: letsencrypt
+spec:
+  acme:
+    # 시험용. 발급 한도가 넉넉하지만 브라우저가 믿지 않는 인증서다 (.dev는 HSTS라 브라우저에서 넘어갈 수 없음 → curl -k)
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-staging-account
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-production
+  labels:
+    app.kubernetes.io/name: letsencrypt
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-production-account
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik

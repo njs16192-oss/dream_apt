@@ -1,0 +1,94 @@
+# 매일 pg_dump, 7일치 보관 (ADR 012 ④). 주 1회 PC로 내려받는 방법은 docs/deploy.md
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-backup
+  namespace: dreamapt
+  labels:
+    app.kubernetes.io/name: backup
+spec:
+  storageClassName: local-path
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  namespace: dreamapt
+  labels:
+    app.kubernetes.io/name: backup
+spec:
+  # 수집(daily 06:00, weekly 일요일 07:00)과 겹치지 않게 (메모리 표, ADR 012 5절)
+  schedule: "0 3 * * *"
+  timeZone: Asia/Seoul
+  concurrencyPolicy: Forbid
+  # 노드가 꺼져 있다가 켜졌을 때 1시간 안이면 늦게라도 돈다
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: backup
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: pg-dump
+              # postgres와 같은 이미지라 pg_dump 버전이 서버와 같다
+              image: imresamu/postgis:17-3.5
+              command: ["sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  # 지난번에 중간에 끊긴 파일
+                  find /backup -name '*.tmp' -delete
+                  f="/backup/dreamapt-$(date +%Y%m%d-%H%M).dump"
+                  # 다 쓴 뒤에 이름을 바꿔서, 끊긴 파일이 정상 백업처럼 보이지 않게 한다
+                  pg_dump -h postgres -U dreamapt -d dreamapt -Fc -f "$f.tmp"
+                  mv "$f.tmp" "$f"
+                  # 7일이 지난 것을 지운다
+                  find /backup -name 'dreamapt-*.dump' -mtime +6 -delete
+                  ls -l /backup
+              env:
+                # 파일 이름의 날짜를 서울 기준으로
+                - name: TZ
+                  value: Asia/Seoul
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: dreamapt-db
+                      key: password
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: backup
+              persistentVolumeClaim:
+                claimName: postgres-backup

@@ -1,0 +1,10 @@
+# 도메인은 여기 한 곳에서만 정한다 (ADR 012 5절). kustomization.yaml의 replacements가 Ingress 두 개의 host와 tls.hosts에 넣는다.
+# local-config라서 클러스터에는 적용되지 않는다 (kustomize가 결과에서 뺀다)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dreamapt-domain
+  annotations:
+    config.kubernetes.io/local-config: "true"
+data:
+  host: dreamapt.dev

@@ -1,0 +1,8 @@
+# Pod Security "restricted": root 실행, 권한 상승, 남은 capability, seccomp 없는 Pod는 만들어지지 않는다
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dreamapt
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

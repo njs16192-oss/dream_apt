@@ -1,0 +1,16 @@
+# k3s 기본 Traefik 설정 덮어쓰기 (kube-system). k3s가 이 값을 Traefik Helm 차트에 넣어 다시 배포한다.
+#
+# externalTrafficPolicy: Local: 기본값(Cluster)이면 k3s ServiceLB를 거치며 출발지 IP가 노드 IP로 바뀐다.
+# 그러면 로그인 IP 한도(1분 10회, ADR 012 ⑧)를 모든 사용자가 나눠 쓰게 된다. 단일 노드라 Local의 단점(다른 노드로 못 보냄)이 없다
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: traefik
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local

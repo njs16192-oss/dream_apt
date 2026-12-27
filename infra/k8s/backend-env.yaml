@@ -1,0 +1,16 @@
+# 백엔드 웹 앱과 수집 CronJob이 함께 쓰는 비밀이 아닌 설정 (envFrom).
+# 비밀값은 Secret dreamapt-db(password), dreamapt-api-keys(API 키 3개)에 있다. 만드는 명령은 docs/deploy.md
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-env
+  namespace: dreamapt
+  labels:
+    app.kubernetes.io/name: backend
+data:
+  # BATCH_* 시각이 JVM 시간대로 기록된다 (ADR 006). 노드 기본값은 UTC
+  TZ: Asia/Seoul
+  DB_URL: jdbc:postgresql://postgres:5432/dreamapt
+  DB_USERNAME: dreamapt
+  # 이미지 기본값과 같다. OOMKilled가 나면 여기서 비율을 낮춘다 (docs/deploy.md 배포 뒤 확인)
+  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
