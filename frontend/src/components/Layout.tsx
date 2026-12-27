@@ -26,7 +26,7 @@ export function Layout() {
         <Outlet />
       </main>
       <footer className="border-t border-slate-200 px-4 py-6 text-center text-xs text-slate-500">
-        출처: 국토교통부 아파트 매매 실거래가 상세 자료 (서울). 해제된 거래는 제외합니다.
+        출처: 국토교통부 아파트 매매 실거래가 상세 자료 (서울). 해제된 거래는 제외합니다. 매일 아침 갱신합니다.
       </footer>
     </div>
   )
