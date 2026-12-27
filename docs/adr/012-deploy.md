@@ -17,7 +17,7 @@
 | 백업 | 매일 `pg_dump` CronJob으로 7일치 보관, 주 1회 PC로 내려받기 |
 | 비밀값 | 서버에서 `kubectl create secret`으로 직접 만들고, Git에는 Secret 이름만 둔다 |
 | 이미지 | backend(JRE 17), frontend(nginx) 2개. arm64, GHCR, 태그 = 커밋 SHA. GitHub Actions ARM 러너에서 빌드 (공개 레포 무료) |
-| 배포 | ArgoCD가 레포의 `infra/k8s`(kustomize)를 감시. main 머지 → 이미지 빌드 → CI가 `infra/k8s`의 이미지 태그를 커밋 → ArgoCD가 반영. 브랜치 보호에 막히면 ArgoCD Image Updater로 바꾼다 |
+| 배포 | ArgoCD가 레포의 `infra/k8s`(kustomize)를 감시. main 머지 → 이미지 빌드 → CI가 `infra/k8s`의 이미지 태그를 **`deploy` 브랜치**에 커밋 → ArgoCD가 `deploy`를 보고 반영 (main은 보호돼 있어 CI가 커밋할 수 없다, 5절 PR 7a) |
 | 수집 배치 | ADR 006 그대로 같은 이미지를 batch 프로필로 CronJob 실행. daily는 매일 새벽, weekly는 일요일 새벽. `timeZone: Asia/Seoul`, `concurrencyPolicy: Forbid`, `backoffLimit: 0`, `activeDeadlineSeconds` < `COLLECT_STALE_RUNNING_AFTER`(2h) |
 | 횟수 제한 | 앱 안 필터 + Bucket4j(메모리). 로그인: IP당 1분 10회, 이메일당 15분 실패 5회 (성공하면 그 이메일의 실패 카운트를 초기화). 가입: IP당 1시간 5회. 넘으면 429 ProblemDetail + `Retry-After` |
 | 프록시 뒤 설정 | `server.forward-headers-strategy: framework` (클라이언트 IP 판단, https 주소 생성) |
@@ -123,7 +123,7 @@
 
 - ArgoCD가 레포의 `infra/k8s`(kustomize)를 감시한다. main 머지 → CI가 이미지를 빌드해 GHCR에 올림 → CI가 kustomize의 이미지 태그를 새 SHA로 바꿔 커밋 → ArgoCD가 바뀐 것을 보고 반영한다
 - ArgoCD는 클러스터 안에서 Git을 **가져가는**(pull) 방식이라 바깥에서 클러스터로 들어오는 길이 필요 없다. 6443을 닫아 둘 수 있는 이유다
-- main 브랜치 보호 때문에 CI가 커밋하지 못하면 Image Updater로 바꾼다
+- **커밋하는 곳은 main이 아니라 `deploy` 브랜치다 (2026-12-27 바꿈).** main은 ruleset 때문에 PR과 필수 체크 없이 커밋할 수 없다. 처음에는 막히면 Image Updater로 바꾸려 했지만, 보호되지 않은 브랜치를 따로 두면 도구를 늘리지 않고 위 선택을 그대로 지킬 수 있다. 비교와 동작은 5절 PR 7a
 
 ### ⑦ 수집 배치: CronJob
 
@@ -214,7 +214,7 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 - **`release-images.yml`은 `workflow_run`으로 main의 CI가 성공한 뒤에만 돈다.** `push`로 돌리면 같은 테스트를 한 번 더 돌리거나, 테스트에 실패한 커밋도 이미지가 된다. 수동 실행(`workflow_dispatch`)은 main에서만 되고 CI 결과를 보지 않으므로 재빌드용이다
 - **`workflow_run`은 `head_sha`로 checkout한다.** `github.sha`는 그 시점 main의 최신 커밋이라, 연달아 머지하면 CI가 검사하지 않은 커밋을 빌드할 수 있다
 - **`workflow_run`은 PR의 CI 뒤에도 이 레포의 쓰기 권한으로 돈다.** 그래서 CI 성공, `event == 'push'`, main 브랜치, 같은 레포에서 온 커밋인지를 모두 확인한다
-- **태그는 커밋 SHA 40자 하나다.** 한쪽만 바뀌어도 backend·frontend를 같은 SHA로 올려 매니페스트의 태그를 하나로 맞춘다
+- **태그는 커밋 SHA 40자 하나다.** 한쪽만 바뀌어도 backend·frontend를 같은 SHA로 올린다. (PR 7a부터 매니페스트의 태그는 바뀐 앱만 올리므로 둘이 다를 수 있다)
 - **이미지 빌드 파일이 바뀐 PR에서는 빌드만 해 본다.** 로그인과 push는 하지 않는다
 - **GHCR 패키지는 처음 올리면 비공개다.** k3s가 비밀값 없이 받도록 첫 실행 뒤 한 번만 공개로 바꾼다: GitHub 프로필 → Packages → `dreamapt-backend` → Package settings → Change visibility → Public. `dreamapt-frontend`도 같다. 다시 비공개로 되돌릴 수 없다
 
@@ -329,3 +329,23 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 - 복원 절차: 로컬 DB를 회원 데이터 없이 덤프 → DROP·template0 → `pg_restore --exit-on-error` 성공, 행 수 같음, 회원 0
 - 배포할 `be6e962` arm64 이미지(에뮬레이션, 768m 한도): 복원한 V15 DB에 V16만 적용, liveness·readiness 200, `/actuator/health/db`·`/api/admin` 401, 시작 직후 메모리 454MiB
 - 백업 스크립트(uid 999, 읽기 전용 루트): KST 이름으로 덤프 생성, 8일 지난 파일과 `.tmp` 삭제
+
+### deploy 브랜치 (PR 7a)
+
+`release-images.yml`의 `deploy` job과 [`infra/deploy/update-deploy-branch.sh`](../../infra/deploy/update-deploy-branch.sh).
+
+| 후보 | 고른 이유 / 고르지 않은 이유 |
+|---|---|
+| **CI가 `deploy` 브랜치에 커밋** (선택) | main 보호를 그대로 둔다. `GITHUB_TOKEN`만으로 된다. 배포 기록이 Git에 남는다. 대신 배포된 태그를 보려면 main이 아니라 `deploy`를 봐야 한다 |
+| ruleset 우회 대상에 CI 추가 | main 보호가 약해진다 |
+| CI가 태그 PR을 만들고 자동 머지 | `GITHUB_TOKEN`으로 만든 PR은 CI를 돌리지 않아 필수 체크가 끝나지 않는다. PAT나 GitHub App이 필요하다 |
+| ArgoCD Image Updater | 컨트롤러가 하나 더 필요하고(6 GB 노드), 배포 기록이 Git 밖에 남을 수 있다 |
+
+- **main의 이미지 태그는 이제 기준이 아니다.** 실제 배포 태그는 `deploy`의 `infra/k8s/kustomization.yaml`에 있다. main의 값은 `deploy`를 처음 만들 때의 시작값(`be6e962`)으로만 쓴다. ArgoCD를 연결하기 전(PR 7b)까지 서버에는 지금처럼 main 기준으로 손으로 적용한다
+- **`deploy`에는 `infra/k8s`만 있고 main과 기록이 이어지지 않는다.** 내용은 그 main 커밋의 `infra/k8s` + 태그다. 매니페스트는 늘 main에서 고친다
+- **머지 1번 = 커밋 1개이고, 메시지 끝에 `Main-SHA: <main 커밋>`을 적는다.** 문서만 고친 머지도 빈 커밋을 남긴다. 매니페스트가 같아 서버에는 변화가 없고, `Main-SHA`가 앞으로 가야 늦게 도착한 옛 커밋을 가려낼 수 있다
+- **바뀐 앱의 태그만 바꾼다.** 마지막 `Main-SHA`와 새 커밋 사이에 `backend/`가 바뀌었으면 backend만, `frontend/`가 바뀌었으면 frontend만. backend는 Recreate라 태그가 바뀔 때마다 1~2분 멈추기 때문이다. 배포하지 못하고 지나간 커밋의 변경도 이 비교에 들어간다
+- **`Main-SHA`를 파일이 아니라 커밋 메시지에 둔 것은 롤백 때문이다.** `deploy`에서 `git revert`하면 태그는 돌아가지만 revert 커밋에는 이 줄이 없어서 그 전 커밋의 값을 읽는다. 그래서 상관없는 머지가 되돌린 태그를 다시 올리지 않고, 그 앱의 코드가 main에서 바뀔 때 새 태그가 된다. 파일에 두면 함께 되돌아가서 다음 머지가 문제의 이미지를 다시 배포한다
+- **`concurrency` 대신 push 재시도로 순서를 지킨다.** concurrency는 대기 중인 실행을 하나만 남겨서, 늦게 끝난 옛 커밋이 새 커밋의 배포를 취소할 수 있다. force push를 하지 않으므로 다른 실행이 먼저 올리면 push가 거절되고, 그때 처음부터 다시 계산한다. 이미 배포된 커밋과 같거나 오래됐으면 건너뛴다. **5번 모두 실패하면 job이 실패로 끝난다**
+- **push 권한(`contents: write`)은 `deploy` job에만 있다.** 이미지를 만드는 job은 계속 읽기 권한이고 checkout에 토큰을 남기지 않는다
+- 시험: `bash infra/deploy/test-update-deploy-branch.sh` (임시 Git 저장소를 쓰므로 GitHub는 건드리지 않는다)
