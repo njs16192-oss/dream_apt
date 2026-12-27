@@ -309,7 +309,6 @@ kubectl -n argocd get app dreamapt -w   # Synced / Healthy
 ```
 
 - `Synced`인데 `Progressing`이 오래 가면 아직 준비되지 않은 리소스가 있는 것이다. 백업 PVC는 백업이 한 번 돌 때까지 `Pending`이라 그렇게 보일 수 있다
-- 연결한 뒤 ADR 012 5절 메모리 표의 ArgoCD 실측 칸을 채운다
 
 ### 화면(UI)과 첫 비밀번호
 
@@ -416,21 +415,35 @@ k3s local-path 폴더는 root만 들어갈 수 있어서 ubuntu 계정의 `scp`�
 PV=$(kubectl -n dreamapt get pvc postgres-backup -o jsonpath='{.spec.volumeName}')
 kubectl get pv "$PV" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}'; echo
 
-# 2) PC(Git Bash)에서: 파일 이름을 보고 최신 것을 받는다
+# 2) PC(Git Bash)에서: 최신 백업을 받는다
+export MSYS_NO_PATHCONV=1
+vm() { /c/Windows/System32/OpenSSH/ssh.exe -i '<SSH 개인 키 경로, C:/... 형식>' ubuntu@'<서버 IP>' "$@"; }
 B='<위 경로>'
-ssh <서버> "sudo ls -l '$B'"                 # dreamapt-YYYYMMDD-HHMM.dump (.tmp는 만드는 중인 것이라 받지 않는다)
-F='dreamapt-YYYYMMDD-HHMM.dump'
+F=$(vm "sudo ls '$B'" | grep '^dreamapt-.*\.dump$' | sort | tail -1); echo "$F"   # 이름순 마지막 = 최신. 만드는 중인 .tmp는 빠진다. 비어 있으면 멈춘다
 mkdir -p /c/dreamapt-backup/server
-ssh <서버> "sudo cat '$B/$F'" > "/c/dreamapt-backup/server/$F"
+vm "sudo cat '$B/$F'" > "/c/dreamapt-backup/server/$F"
 
 # 3) 온전한지 확인
-ssh <서버> "sudo sha256sum '$B/$F'"; sha256sum "/c/dreamapt-backup/server/$F"   # 두 값이 같아야 한다
+vm "sudo sha256sum '$B/$F'"; sha256sum "/c/dreamapt-backup/server/$F"   # 두 값이 같아야 한다
 docker exec -i dreamapt-postgres pg_restore -f /dev/null < "/c/dreamapt-backup/server/$F" && echo OK   # 끝까지 읽힌다
 docker exec -i dreamapt-postgres pg_restore -l < "/c/dreamapt-backup/server/$F" | head -8         # 만든 시각·DB 이름
 ```
+- `vm`은 Windows의 `ssh.exe`를 부른다. Git Bash의 `ssh`는 PowerShell과 `known_hosts`가 달라 호스트 키를 다시 물을 수 있다
+- **백업에는 회원 이메일과 비밀번호 해시가 들어 있다.** 레포나 공유 폴더에 두지 않는다
 - `ssh -t`는 쓰지 않는다. 터미널이 붙으면 줄바꿈이 바뀌어 바이너리 파일이 깨진다
 - 서버의 `sudo`가 비밀번호를 물으면 2)가 멈춘다. 그때는 서버에서 `sudo install -m 600 -o ubuntu "$B/$F" ~/"$F"`로 홈에 복사하고 `scp <서버>:"$F" ...`로 받은 뒤 서버의 사본을 지운다
 - `pg_restore -l`은 앞쪽 목차만 읽으므로 잘린 파일도 통과한다. 잘렸는지는 `sha256sum`과 `-f /dev/null`(전체 읽기)로 본다. 로컬 compose DB 컨테이너가 떠 있어야 하고, 서버와 같은 이미지(PostgreSQL 17)라 형식이 맞는다
+
+**되살려 보기.** 받은 파일이 실제로 복원되는지 로컬 컨테이너의 임시 DB `restore_test`에서 본다. 로컬 `dreamapt` DB는 건드리지 않는다. 위 2)와 같은 창에서 한다 (`$F`와 `MSYS_NO_PATHCONV`를 이어서 쓴다).
+
+```bash
+docker exec dreamapt-postgres psql -U dreamapt -d postgres -c "CREATE DATABASE restore_test TEMPLATE template0"
+docker exec -i dreamapt-postgres pg_restore -U dreamapt -d restore_test --no-owner --exit-on-error < "/c/dreamapt-backup/server/$F" && echo OK
+docker exec dreamapt-postgres psql -U dreamapt -d restore_test -c "select (select count(*) from apt_complex) complex, (select count(*) from apt_trade) trade, (select count(*) from new_high_event) new_high, (select max(version::int) from flyway_schema_history) flyway"
+# 끝나면 restore_test만 지운다
+docker exec dreamapt-postgres psql -U dreamapt -d postgres -c "DROP DATABASE restore_test"
+```
+- 백업(03:00)이 수집(06:00)보다 앞이라, 오늘 백업의 거래 수는 지금 서버보다 적은 것이 정상이다
 
 ### 관리 API
 
