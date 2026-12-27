@@ -1,0 +1,70 @@
+# 공식 매니페스트에는 resources가 없다. 모든 Pod에 메모리 한도를 둔다 (ADR 012 ⑨).
+# CPU 한도는 두지 않는다. 1 OCPU라 request도 작게 둔다 (backend·수집 Pod가 자리를 잡아야 한다)
+#
+# application-controller: Git과 클러스터를 비교하고 맞춘다. 클러스터 리소스를 메모리에 들고 있어 가장 크다
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: argocd-application-controller
+spec:
+  template:
+    spec:
+      containers:
+        - name: argocd-application-controller
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+---
+# repo-server: Git을 받아 kustomize를 돌린다
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-repo-server
+spec:
+  template:
+    spec:
+      containers:
+        - name: argocd-repo-server
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+---
+# server: 화면과 API. Ingress로 열지 않고 port-forward로만 본다
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-server
+spec:
+  template:
+    spec:
+      containers:
+        - name: argocd-server
+          resources:
+            requests:
+              cpu: 10m
+              memory: 96Mi
+            limits:
+              memory: 192Mi
+---
+# redis: 캐시. 지워져도 다시 만든다
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-redis
+spec:
+  template:
+    spec:
+      containers:
+        - name: redis
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi

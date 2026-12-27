@@ -23,6 +23,9 @@ metadata:
   namespace: dreamapt
   labels:
     app.kubernetes.io/name: postgres
+  annotations:
+    # ArgoCD가 지우지 못하게 한다. 데이터 PVC(data-postgres-0)는 StatefulSet이 만든 것이라 Git에도 ArgoCD 관리 대상에도 없다
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   serviceName: postgres
   replicas: 1

@@ -1,0 +1,24 @@
+# 쓰지 않는 것은 Pod를 띄우지 않는다 (6 GB 노드). 필요해지면 이 파일에서 해당 항목만 지운다
+# dex: SSO 로그인. admin 계정 하나만 쓴다
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-dex-server
+spec:
+  replicas: 0
+---
+# 동기화 결과를 Slack 등으로 알린다
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-notifications-controller
+spec:
+  replicas: 0
+---
+# Application을 여러 개 찍어 낸다. 우리는 하나뿐이다
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-applicationset-controller
+spec:
+  replicas: 0

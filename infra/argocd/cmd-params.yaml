@@ -1,0 +1,12 @@
+# 동시에 처리하는 수를 줄인다. 기본값은 Application 수백 개를 기준으로 잡혀 있다
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cmd-params-cm
+data:
+  # 기본 20 / 10 / 20
+  controller.status.processors: "2"
+  controller.operation.processors: "1"
+  controller.kubectl.parallelism.limit: "2"
+  # kustomize 동시 실행 수. 기본은 제한 없음
+  reposerver.parallelism.limit: "1"
