@@ -293,31 +293,38 @@ ADR 006의 결정(같은 이미지를 batch 프로필로 실행, 종료 코드�
 - **`TZ=Asia/Seoul`**을 backend와 수집 CronJob이 함께 쓰는 ConfigMap(`backend-env`)에 둔다. `BATCH_*` 시각이 JVM 시간대로 기록된다 (ADR 006). 힙 비율(`JAVA_TOOL_OPTIONS`)도 여기 두어 OOMKilled가 나면 한 줄로 낮춘다
 - **CPU 한도는 두지 않는다.** 1 OCPU에서 한도를 걸면 JVM 시작이 크게 느려진다. 메모리 한도만 둔다
 
-**자원.** 지금 VM은 1 OCPU · 6 GB다 (①의 2 OCPU · 12 GB와 다르다). 2026-12-27에 서버에서 잰 값으로 고쳤다 (k3s v1.37.3+k3s1, ArgoCD 설치 전, 수집·백업이 돌지 않을 때). 노드 2070Mi가 35%이므로 쓸 수 있는 메모리는 약 5.8Gi(5914Mi)다.
+**자원.** 지금 VM은 1 OCPU · 6 GB다 (①의 2 OCPU · 12 GB와 다르다). 실측은 2026-12-27 18:23에 서버에서 잰 값이다 (k3s v1.37.3+k3s1, ArgoCD 설치 약 30분 뒤, 수집·백업이 돌지 않을 때). ArgoCD 설치 전에 노드 2070Mi가 35%였으므로 쓸 수 있는 메모리는 약 5.8Gi(5914Mi)다.
 
 | 항목 | request | limit | 실측 |
 |---|---|---|---|
-| OS + k3s + coredns·metrics-server·local-path 등 | | | ~1443Mi (노드 합계에서 아래를 뺀 값) |
-| Traefik | | 없음 | 24Mi |
-| cert-manager (3개) | | 없음 | 55Mi |
-| postgres (`shared_buffers=256MB`) | 512Mi | 1Gi | 238Mi |
+| OS + k3s + coredns·metrics-server·local-path 등 | | | 2008Mi (노드 합계에서 아래 Pod를 뺀 값) |
+| Traefik | | 없음 | 57Mi |
+| cert-manager (3개) | | 없음 | 70Mi |
+| postgres (`shared_buffers=256MB`) | 512Mi | 1Gi | 234Mi |
 | backend | 768Mi | 768Mi | 307Mi |
-| frontend | 32Mi | 64Mi | 3Mi |
-| **노드 합계 (ArgoCD 전)** | | | **2070Mi (35%)** |
-| ArgoCD 4개 (PR 7b) | 512Mi | 1152Mi | 서버 설치 뒤 기입. 로컬 k3s(amd64)에서 ~300Mi |
+| frontend | 32Mi | 64Mi | 8Mi |
+| ArgoCD 4개 (PR 7b) | 512Mi | 1152Mi | 221Mi (controller 92, repo-server 64, server 59, redis 6) |
+| **노드 합계** | | | **2905Mi (49%)** |
+| 비교: ArgoCD 전 노드 합계 | | | 2070Mi (35%) |
 | 수집 CronJob | 512Mi | 768Mi | |
 | 백업 CronJob | 64Mi | 256Mi | |
+
+- 설치 직후에는 노드 3033Mi, ArgoCD 312Mi(controller 196)였다
+- 노드는 835Mi 늘었는데 ArgoCD Pod는 221Mi다. 나머지의 원인은 확인하지 않았다 (추정: 페이지 캐시, CRD가 늘어난 k3s). 같은 때 `free -m`의 available은 3281MB였다
 
 limit이 있는 Pod가 모두 한도까지 쓴다고 보면 (limit이 없는 것은 실측값으로):
 
 | 경우 | 합계 | 5.8Gi 안인가 |
 |---|---|---|
-| 평소 | ~4.4Gi | 예 |
-| 수집 하나 + 백업 | ~5.4Gi | 예 |
-| daily + weekly + 백업이 모두 겹침 | ~6.2Gi | **아니오** |
+| 평소 | 5143Mi (~5.0Gi) | 예 |
+| 수집 하나 | 5911Mi (~5.8Gi) | 한계와 거의 같음 |
+| 수집 하나 + 백업 | 6167Mi (~6.0Gi) | **아니오** |
+| daily + weekly + 백업이 모두 겹침 | 6935Mi (~6.8Gi) | **아니오** |
 
+- 이 표는 모든 Pod가 동시에 한도까지 쓰는 가장 나쁜 경우다. 평소 실측은 위 표의 2905Mi다
 - 그래서 시각을 나눴다: **백업 03:00, daily 06:00, weekly 일요일 07:00 (KST, ADR 005).** 앱의 중복 실행 막기는 같은 mode끼리만이라, daily와 weekly가 겹치는 것은 시각으로 피한다
-- ArgoCD를 붙인 뒤 다시 재서 표를 채운다. 빠듯하면 ArgoCD를 화면 없는 core 모드로 줄인다
+- 세 작업이 겹치지 않아 첫 실행(2026-12-27)은 OOM 없이 끝났다. 다만 ArgoCD 설치 전이었으므로, 설치 뒤 첫 수집은 2026-12-28에 확인한다
+- 메모리가 빠듯해지면 ArgoCD를 화면 없는 core 모드로 줄인다
 - **힙 75%면 768Mi 중 힙 밖이 192Mi뿐이다.** 배포 뒤 OOMKilled를 확인하고, 나면 비율을 65%로 낮춘다 (deploy.md 8)
 
 **그 밖**
@@ -368,9 +375,13 @@ limit이 있는 Pod가 모두 한도까지 쓴다고 보면 (limit이 없는 것
 - **Secret(`dreamapt-db`, `dreamapt-api-keys`)은 Git에 없어서 ArgoCD가 건드리지 않는다**
 - **한계: `deploy`에 push할 수 있으면 클러스터를 바꿀 수 있다.** 기본 프로젝트(`default`)는 리소스 종류를 제한하지 않는다. `deploy`에는 PR 검사가 없으므로 삭제·force push만이라도 ruleset으로 막는 것을 권한다
 
-**로컬에서 확인한 것 (2026-12-27).** 서버와 같은 k3s v1.37.3(docker, amd64)에 main을 손으로 적용한 뒤 ArgoCD를 붙였다. 서버 적용은 머지 뒤 재승이 한다.
+**로컬에서 확인한 것 (2026-12-27).** 서버와 같은 k3s v1.37.3(docker, amd64)에 main을 손으로 적용한 뒤 ArgoCD를 붙였다.
 - 리소스 20개 모두 `Synced`. HelmChartConfig(kube-system)·ClusterIssuer·`volumeClaimTemplates`도 OutOfSync로 남지 않아 `ignoreDifferences`가 필요 없다. 연결할 때와 보호 주석이 추가될 때 Pod가 다시 뜨지 않았다
 - selfHeal: `scale 0`과 이미지 변경이 몇 초 만에 되돌아왔다. `enabled: false`로 끄면 그대로 유지됐고, `application.yaml`을 다시 apply해도 켜지지 않았다 (patch로 켠다)
 - 삭제: prune을 켠 수동 Sync와 finalizer를 붙인 삭제에도 보호한 3개와 DB 데이터는 남았다. finalizer 없이 Application과 ArgoCD를 지우면 앱 리소스와 Pod가 그대로다
 - 메모리(현재 / 최고): controller 213 / 227Mi, repo-server 36 / 46Mi, server 43 / 49Mi, redis 6 / 11Mi
-- 확인하지 못한 것: 앱 이미지가 arm64뿐이라 로컬에서는 backend·frontend가 뜨지 않는다. cert-manager는 운영 도메인의 발급 한도를 쓰지 않으려고 CRD만 넣었다. 둘의 `Healthy`는 서버에서 본다
+- 로컬에서 확인하지 못한 것: 앱 이미지가 arm64뿐이라 로컬에서는 backend·frontend가 뜨지 않는다. cert-manager는 운영 도메인의 발급 한도를 쓰지 않으려고 CRD만 넣었다. 둘은 아래처럼 서버에서 확인했다
+
+**서버에서 확인한 것 (2026-12-27).**
+- 연결한 뒤 backend·frontend와 cert-manager까지 `Synced` / `Healthy`이고, 기존 Pod는 재시작하지 않았다
+- 그 뒤 #48을 머지하자 frontend만 새 이미지로 교체됐다
