@@ -309,7 +309,6 @@ kubectl -n argocd get app dreamapt -w   # Synced / Healthy
 ```
 
 - `Synced`인데 `Progressing`이 오래 가면 아직 준비되지 않은 리소스가 있는 것이다. 백업 PVC는 백업이 한 번 돌 때까지 `Pending`이라 그렇게 보일 수 있다
-- 연결한 뒤 ADR 012 5절 메모리 표의 ArgoCD 실측 칸을 채운다
 
 ### 화면(UI)과 첫 비밀번호
 
@@ -418,7 +417,7 @@ kubectl get pv "$PV" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}'; echo
 
 # 2) PC(Git Bash)에서: 최신 백업을 받는다
 export MSYS_NO_PATHCONV=1
-vm() { /c/Windows/System32/OpenSSH/ssh.exe ubuntu@'<서버 IP>' "$@"; }
+vm() { /c/Windows/System32/OpenSSH/ssh.exe -i '<SSH 개인 키 경로>' ubuntu@'<서버 IP>' "$@"; }
 B='<위 경로>'
 F=$(vm "sudo ls '$B'" | grep '^dreamapt-.*\.dump$' | sort | tail -1); echo "$F"   # 이름순 마지막 = 최신. 만드는 중인 .tmp는 빠진다. 비어 있으면 멈춘다
 mkdir -p /c/dreamapt-backup/server
