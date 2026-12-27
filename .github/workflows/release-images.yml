@@ -1,10 +1,10 @@
-# arm64 이미지 2개를 만들어 GHCR에 올린다 (docs/adr/012-deploy.md ⑥)
+# arm64 이미지 2개를 만들어 GHCR에 올리고, 그 태그를 deploy 브랜치에 커밋한다 (docs/adr/012-deploy.md ⑥)
 #
-# | 트리거            | 언제                                       | 하는 일                          |
-# |-------------------|--------------------------------------------|----------------------------------|
-# | workflow_run      | main push의 CI가 성공한 뒤                 | 빌드 + push (CI가 검사한 커밋)   |
-# | workflow_dispatch | 사람이 main에서 실행 (CI 결과는 안 봄)     | 빌드 + push (main 최신 커밋)     |
-# | pull_request      | 이미지 빌드 관련 파일이 바뀐 PR            | 빌드만. 로그인·push 안 함        |
+# | 트리거            | 언제                                       | 하는 일                                      |
+# |-------------------|--------------------------------------------|----------------------------------------------|
+# | workflow_run      | main push의 CI가 성공한 뒤                 | 빌드 + push + deploy 커밋 (CI가 검사한 커밋) |
+# | workflow_dispatch | 사람이 main에서 실행 (CI 결과는 안 봄)     | 빌드 + push + deploy 커밋 (main 최신 커밋)   |
+# | pull_request      | 이미지 빌드 관련 파일이 바뀐 PR            | 빌드만. 로그인·push·deploy 안 함             |
 name: Release images
 
 on:
@@ -88,3 +88,30 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.app }}
           # max: 최종 이미지에 안 남는 빌드 단계(Gradle 의존성, npm ci)도 저장한다
           cache-to: type=gha,scope=${{ matrix.app }},mode=max
+
+  deploy:
+    # 이미지 2개가 모두 올라간 뒤에만 돈다. image가 실패하거나 건너뛰면 이 job도 건너뛴다
+    needs: image
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # deploy 브랜치에 push하는 권한은 이 job에만 준다 (packages 권한은 없다)
+    permissions:
+      contents: write
+    # concurrency는 쓰지 않는다. 대기 중인 실행을 하나만 남기므로, 늦게 끝난 옛 커밋이 새 커밋의 배포를 취소할 수 있다.
+    # 순서와 동시 push는 스크립트가 다룬다
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.IMAGE_SHA }}
+          # 배포된 커밋과 비교하려면 전체 기록이 필요하다
+          fetch-depth: 0
+          # 이 job만 GITHUB_TOKEN을 남겨 git push에 쓴다
+          persist-credentials: true
+      - name: deploy 브랜치에 태그 커밋
+        run: bash infra/deploy/update-deploy-branch.sh "$IMAGE_SHA"
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
