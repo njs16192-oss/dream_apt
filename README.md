@@ -28,7 +28,7 @@
 flowchart LR
     user["브라우저<br/>React"] -->|HTTPS| traefik["Traefik"]
     subgraph k3s["k3s (단일 노드)"]
-        traefik -->|"/"| front["프론트<br/>nginx + React 빌드 결과"]
+        traefik -->|"/"| front["프론트<br/>nginx"]
         traefik -->|"/api"| api["웹 API<br/>Spring Boot"]
         api --> db[("PostgreSQL<br/>+ PostGIS")]
         batch["수집 배치<br/>Spring Batch, CronJob"] --> db
@@ -42,7 +42,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     merge["main 머지"] --> ci["GitHub Actions<br/>CI"]
-    ci --> build["GitHub Actions<br/>arm64 이미지 빌드"]
+    ci --> build["GitHub Actions<br/>arm64 빌드"]
     build -->|"이미지"| ghcr["GHCR"]
     build -->|"이미지 태그 커밋"| deploy["deploy 브랜치"]
     deploy -->|"변경 감지"| argocd["ArgoCD"]
