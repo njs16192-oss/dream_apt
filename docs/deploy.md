@@ -417,7 +417,7 @@ kubectl get pv "$PV" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}'; echo
 
 # 2) PC(Git Bash)에서: 최신 백업을 받는다
 export MSYS_NO_PATHCONV=1
-vm() { /c/Windows/System32/OpenSSH/ssh.exe -i '<SSH 개인 키 경로>' ubuntu@'<서버 IP>' "$@"; }
+vm() { /c/Windows/System32/OpenSSH/ssh.exe -i '<SSH 개인 키 경로, C:/... 형식>' ubuntu@'<서버 IP>' "$@"; }
 B='<위 경로>'
 F=$(vm "sudo ls '$B'" | grep '^dreamapt-.*\.dump$' | sort | tail -1); echo "$F"   # 이름순 마지막 = 최신. 만드는 중인 .tmp는 빠진다. 비어 있으면 멈춘다
 mkdir -p /c/dreamapt-backup/server
