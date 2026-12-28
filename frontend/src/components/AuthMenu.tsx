@@ -12,7 +12,7 @@ const AUTH_PATHS = new Set(['/login', '/signup'])
  * 헤더 오른쪽의 로그인 상태.
  * - 확인 중이거나 확인에 실패하면 빈 자리만 둔다. 헤더 때문에 전체 오류 화면을 띄우지 않는다
  * - 비로그인: "로그인" 링크. 로그인한 뒤 지금 화면으로 돌아오도록 ?next=에 현재 주소를 싣는다
- * - 로그인: 관심단지·알림(안 읽은 수) 링크 + 이메일 + 로그아웃 버튼
+ * - 로그인: 관심단지·알림(안 읽은 수) 링크 + 이메일(내 계정 링크) + 로그아웃 버튼
  * - 로그아웃 버튼으로 로그아웃하면 첫 화면('/')으로 간다. 로그인이 필요한 화면에 있었다면 거기서 벗어나야 하고,
  *   공개 화면에서도 같은 동작으로 맞춘다. 세션 만료(401)일 때는 RequireLogin이 로그인 화면(?next=)으로 보낸다
  */
@@ -53,10 +53,15 @@ export function AuthMenu() {
         관심단지
       </Link>
       <NotificationsLink count={unread.data?.count} />
-      {/* 좁은 화면에서는 메뉴가 넘치지 않게 이메일을 숨긴다 */}
-      <span title={me.data.email} className="hidden max-w-56 truncate text-sm text-slate-600 sm:block">
+      {/* 좁은 화면에서는 메뉴가 넘치지 않게 이메일을 숨긴다. 대신 하단의 "내 계정" 링크가 보인다 (Layout) */}
+      <Link
+        to="/account"
+        title={me.data.email}
+        aria-label={`내 계정 (${me.data.email})`}
+        className="hidden max-w-56 truncate rounded-md px-1.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100 sm:block"
+      >
         {me.data.email}
-      </span>
+      </Link>
       <button
         type="button"
         onClick={() => logout.mutate()}

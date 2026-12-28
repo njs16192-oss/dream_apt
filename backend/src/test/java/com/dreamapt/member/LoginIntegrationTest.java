@@ -91,6 +91,25 @@ class LoginIntegrationTest {
     }
 
     @Test
+    void 가입할_수_있는_가장_긴_이메일로도_로그인된다() throws Exception {
+        // 세션의 principal_name에 이메일이 그대로 들어간다. Spring Session 기본 스키마는 100자라 V17에서 늘렸다
+        String domain = ("d".repeat(61) + ".").repeat(3) + "com";
+        String longEmail = UUID.randomUUID() + "-" + "a".repeat(254 - 37 - 1 - domain.length()) + "@" + domain;
+        assertThat(longEmail).hasSize(254);
+        mockMvc.perform(withXsrf(post("/api/auth/signup"), xsrf).contentType(MediaType.APPLICATION_JSON)
+                .content(json(longEmail, PASSWORD)))
+                .andExpect(status().isCreated());
+
+        MockHttpServletResponse response = mockMvc.perform(login(longEmail, PASSWORD))
+                .andExpect(status().isOk())
+                .andReturn().getResponse();
+
+        mockMvc.perform(get("/api/me").cookie(sessionCookie(response)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(longEmail));
+    }
+
+    @Test
     void 로그인하면_세션_ID와_CSRF_토큰이_바뀐다() throws Exception {
         // 로그인 전에 세션이 있어야 ID를 바꾼다. 로그인 전에 받은(또는 공격자가 심어 둔) 세션을 DB에 만들어 둔다
         String before = createSession();

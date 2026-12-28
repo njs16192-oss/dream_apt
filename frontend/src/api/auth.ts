@@ -44,6 +44,27 @@ export function useLogout({ onLoggedOut }: LogoutOptions = {}) {
   })
 }
 
+type WithdrawOptions = {
+  /** 서버 탈퇴가 성공한 뒤, 캐시를 비우기 **전에** 부른다. 순서가 필요한 이유는 useLogout의 onLoggedOut과 같다 */
+  onWithdrawn?: () => void
+}
+
+/**
+ * 회원 탈퇴. 성공하면 서버가 모든 기기의 세션을 지우므로 화면도 로그아웃과 같게 비운다.
+ * 비밀번호가 틀리면 400이다. 401은 세션 만료뿐이라, mutationKey(['me', …])로 createQueryClient가 처리한다.
+ */
+export function useWithdraw({ onWithdrawn }: WithdrawOptions = {}) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationKey: ['me', 'withdraw'],
+    mutationFn: async (body: Schemas['WithdrawalRequest']) => ensureOk(await api.POST('/api/me/withdrawal', { body })),
+    onSuccess: () => {
+      onWithdrawn?.()
+      return replaceMe(queryClient, null)
+    },
+  })
+}
+
 /** 가입. 서버는 가입만 하고 로그인하지 않으므로 캐시는 그대로 둔다 (화면이 로그인 화면으로 보낸다) */
 export function useSignup() {
   return useMutation({

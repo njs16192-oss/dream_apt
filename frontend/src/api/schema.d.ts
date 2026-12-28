@@ -68,6 +68,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 회원 탈퇴
+         * @description 비밀번호를 다시 확인하고 계정, 관심단지, 알림, 모든 기기의 로그인을 지운다. 되돌릴 수 없다. 비밀번호가 틀리면 400 (401은 로그인하지 않았을 때만)
+         */
+        post: operations["withdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/signup": {
         parameters: {
             query?: never;
@@ -368,6 +388,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        WithdrawalRequest: {
+            /** @example password123 */
+            password: string;
+        };
         SignupRequest: {
             /** Format: email */
             email: string;
@@ -1052,6 +1076,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithdrawalRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 비밀번호를 여러 번 틀렸거나 같은 IP에서 요청이 많다. 로그인과 횟수를 함께 센다. Retry-After 헤더(초)만큼 기다린다 */
+            429: {
+                headers: {
+                    /** @description 다시 시도할 수 있을 때까지의 초 */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
             };
         };
     };
