@@ -40,8 +40,9 @@ public class ComplexController {
     private final ComplexQueryService service;
 
     @Operation(summary = "단지 검색",
-            description = "단지명 부분 일치 또는 유사도(띄어쓰기·일부 오타 허용)로 찾는다. 1글자부터 검색할 수 있다. "
-                    + "정렬: 이름 유사도 → 최근 12개월 거래 수(" + BULK_EXCLUDED + ")")
+            description = "단지명 부분 일치·유사도(띄어쓰기·일부 오타 허용) 또는 법정동 이름 앞부분(2글자 이상)으로 찾는다. "
+                    + "단지명은 1글자부터 검색할 수 있다. "
+                    + "정렬: 이름 부분 일치 → 동 일치 → 유사도만 일치, 같은 단계 안에서는 이름 유사도 → 최근 12개월 거래 수(" + BULK_EXCLUDED + ")")
     @GetMapping
     public List<ComplexSearchItem> search(
             @Parameter(description = "검색어 (1–50자, 앞뒤 공백 무시)", example = "헬리오")

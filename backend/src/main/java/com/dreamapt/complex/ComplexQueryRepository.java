@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Arrays;
@@ -24,7 +25,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ComplexQueryRepository {
 
-    // 이름 부분 일치(ILIKE) 또는 trigram 유사도(%)로 찾고, 유사도 → 최근 거래 수 순으로 정렬한다.
+    // 이름 부분 일치·유사도 또는 법정동 앞부분(2글자 이상)으로 찾고, 이름 일치 → 동 일치 → 유사도만 일치 순으로 정렬한다.
     // 최근 거래 수는 LATERAL 안에서 apt_seq 조건으로 세서 뷰의 윈도가 그 단지에만 계산되게 한다
     private static final String SEARCH = """
             SELECT c.apt_seq, c.name, c.sgg_cd, r.sgg_nm, c.umd_nm, c.build_year, recent.cnt AS recent_trade_count
@@ -34,11 +35,14 @@ public class ComplexQueryRepository {
                 SELECT count(*) AS cnt FROM valid_apt_trade v
                 WHERE v.apt_seq = c.apt_seq AND v.deal_date > :recentAfter AND NOT v.is_bulk
             ) recent
-            WHERE (c.name ILIKE :pattern ESCAPE '\\' OR c.name % :q)
+            WHERE (c.name ILIKE :pattern ESCAPE '\\' OR c.name % :q OR c.umd_nm LIKE :dongPattern ESCAPE '\\')
             """;
 
     private static final String SEARCH_ORDER = """
-            ORDER BY similarity(c.name, :q) DESC, recent.cnt DESC, c.apt_seq
+            ORDER BY CASE WHEN c.name ILIKE :pattern ESCAPE '\\' THEN 0
+                        WHEN c.umd_nm LIKE :dongPattern ESCAPE '\\' THEN 1
+                        ELSE 2 END
+                    , similarity(c.name, :q) DESC, recent.cnt DESC, c.apt_seq
             LIMIT :limit
             """;
 
@@ -115,12 +119,17 @@ public class ComplexQueryRepository {
             WHERE apt_seq = :aptSeq
             """;
 
+    /** 동 이름 조건을 켜는 최소 글자 수. 1글자("신")면 수십 개 동이 섞인다 (ADR 007 ⑥) */
+    private static final int DONG_MIN_LENGTH = 2;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public List<ComplexSearchItem> search(String q, String sggCd, LocalDate recentAfter, int limit) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("q", q)
                 .addValue("pattern", "%" + escapeLike(q) + "%")
+                // null일 때 드라이버가 타입을 추측하지 않도록 VARCHAR를 명시한다
+                .addValue("dongPattern", dongPattern(q), Types.VARCHAR)
                 .addValue("recentAfter", recentAfter)
                 .addValue("limit", limit);
         String sql = SEARCH;
@@ -244,6 +253,11 @@ public class ComplexQueryRepository {
 
     private static String areaGroupCondition(Integer areaGroup) {
         return areaGroup == null ? "" : "  AND area_group = :areaGroup\n";
+    }
+
+    /** 법정동 이름 접두 패턴. 검색어가 짧으면 null이고, LIKE NULL은 참이 되지 않아 동 조건이 꺼진다 */
+    static String dongPattern(String q) {
+        return q.length() < DONG_MIN_LENGTH ? null : escapeLike(q) + "%";
     }
 
     /** LIKE 패턴의 와일드카드(%, _)와 이스케이프 문자를 글자 그대로 찾도록 바꾼다. */

@@ -383,6 +383,66 @@ class ComplexQueryServiceIntegrationTest {
         void 개수를_제한한다() {
             assertThat(service.search("현대", null, 1)).hasSize(1);
         }
+
+        @Test
+        void 동_이름으로_그_동의_단지를_찾는다() {
+            assertThat(service.search("가락동", null, 20)).extracting(ComplexSearchItem::aptSeq)
+                    .containsExactly(HELIO);
+        }
+
+        @Test
+        void 동_이름_앞부분_두_글자로도_찾는다() {
+            assertThat(service.search("가락", null, 20)).extracting(ComplexSearchItem::aptSeq)
+                    .containsExactly(HELIO);
+        }
+
+        @Test
+        void 동_이름은_앞부분만_맞춘다() {
+            assertThat(service.search("락동", null, 20)).isEmpty();
+        }
+
+        @Test
+        void 이름_부분_일치_다음_동_일치_다음_유사도만_일치_순이다() {
+            rows.complex("11680-1", "삼성동롯데아파트", "11680", "청담동", 2000);
+            rows.complex("11680-2", "아이파크", "11680", "삼성동", 2004);
+            rows.complex("11350-1", "삼성", "11350", "중계동", 1995);
+            // 최근 거래 수보다 일치 단계가 먼저다
+            rows.trade("11350-1", LocalDate.of(2026, 8, 1)).insert();
+
+            assertThat(service.search("삼성동", null, 20)).extracting(ComplexSearchItem::aptSeq)
+                    .containsExactly("11680-1", "11680-2", "11350-1");
+        }
+
+        @Test
+        void 한_글자면_동_이름으로는_찾지_않는다() {
+            rows.complex("11710-20", "가나아파트", "11710", "문정동", 2000);
+
+            // 동 패턴이 null로 바인딩되는 경로. SQL이 오류 없이 실행되고, 가락동의 HELIO는 빠져야 한다
+            assertThat(service.search("가", null, 20)).extracting(ComplexSearchItem::aptSeq)
+                    .containsExactly("11710-20");
+            assertThat(service.search(" 가 ", "11710", 20)).extracting(ComplexSearchItem::aptSeq)
+                    .containsExactly("11710-20");
+            assertThat(ComplexQueryRepository.dongPattern("가")).isNull();
+        }
+
+        @Test
+        void 동_이름_검색도_구로_거른다() {
+            // 신사동은 은평구와 강남구에 모두 있다
+            rows.complex("11380-1", "은평단지", "11380", "신사동", 2000);
+            rows.complex("11680-3", "강남단지", "11680", "신사동", 2000);
+
+            assertThat(service.search("신사동", null, 20)).extracting(ComplexSearchItem::aptSeq)
+                    .containsExactlyInAnyOrder("11380-1", "11680-3");
+            assertThat(service.search("신사동", "11680", 20)).extracting(ComplexSearchItem::aptSeq)
+                    .containsExactly("11680-3");
+        }
+
+        @Test
+        void 동_조건에서도_LIKE_와일드카드는_글자_그대로_찾는다() {
+            assertThat(service.search("가%", null, 20)).isEmpty();
+            assertThat(service.search("가_동", null, 20)).isEmpty();
+            assertThat(service.search("%동", null, 20)).isEmpty();
+        }
     }
 
     @Nested
