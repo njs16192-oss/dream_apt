@@ -11,11 +11,9 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
-import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
+import org.springframework.security.web.authentication.logout.LogoutHandler;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.SecurityContextRepository;
-import org.springframework.security.web.csrf.CsrfLogoutHandler;
-import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -54,7 +52,7 @@ public class AuthController {
     private final AuthenticationManager authenticationManager;
     private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
     private final SecurityContextRepository securityContextRepository;
-    private final CsrfTokenRepository csrfTokenRepository;
+    private final LogoutHandler logoutHandler;
     private final AuthRateLimiter rateLimiter;
 
     @Operation(summary = "회원 가입", description = "이메일은 소문자로 저장한다. 이미 가입된 이메일이면 409. 가입만 하고 로그인하지는 않는다")
@@ -110,11 +108,7 @@ public class AuthController {
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
-        Authentication authentication = contextHolder.getContext().getAuthentication();
-        // 세션 무효화 + SecurityContext 비우기
-        new SecurityContextLogoutHandler().logout(httpRequest, httpResponse, authentication);
-        // 쓰던 CSRF 토큰 쿠키를 지운다. 다음 요청에서 새 토큰이 내려간다
-        new CsrfLogoutHandler(csrfTokenRepository).logout(httpRequest, httpResponse, authentication);
+        logoutHandler.logout(httpRequest, httpResponse, contextHolder.getContext().getAuthentication());
     }
 
     @ExceptionHandler(AuthenticationException.class)
