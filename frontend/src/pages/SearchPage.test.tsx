@@ -33,7 +33,7 @@ function setup(results: Record<string, Schemas['ComplexSearchItem'][]> = {}, com
 }
 
 const SEARCH = '/api/complexes'
-const searchBox = () => screen.getByRole('searchbox', { name: '단지명' })
+const searchBox = () => screen.getByRole('searchbox', { name: '단지명 또는 동' })
 const regionSelect = () => screen.getByRole('combobox', { name: '구' })
 /** 현재 URL의 검색 파라미터 (디코딩된 값으로 비교하려고) */
 const urlParams = () => new URLSearchParams(screen.getByTestId('location').textContent!.split('?')[1] ?? '')
@@ -44,7 +44,7 @@ describe('SearchPage', () => {
     const server = setup()
     renderWithProviders(<SearchPage />)
 
-    expect(screen.getByText('단지 이름으로 검색하세요')).toBeInTheDocument()
+    expect(screen.getByText('단지 이름이나 동으로 검색하세요')).toBeInTheDocument()
     await wait(400)
     expect(server.to(SEARCH)).toHaveLength(0)
   })
@@ -85,7 +85,7 @@ describe('SearchPage', () => {
     await wait(400)
 
     expect(server.to(SEARCH)).toHaveLength(0)
-    expect(screen.getByText('단지 이름으로 검색하세요')).toBeInTheDocument()
+    expect(screen.getByText('단지 이름이나 동으로 검색하세요')).toBeInTheDocument()
     expect(screen.queryByText(/검색 결과가 없어요/)).not.toBeInTheDocument()
   })
 
@@ -165,7 +165,7 @@ describe('SearchPage', () => {
     await userEvent.clear(searchBox())
 
     expect(screen.queryByText('헬리오시티')).not.toBeInTheDocument()
-    expect(screen.getByText('단지 이름으로 검색하세요')).toBeInTheDocument()
+    expect(screen.getByText('단지 이름이나 동으로 검색하세요')).toBeInTheDocument()
   })
 
   it('앞뒤 공백만 다른 검색어는 같은 캐시를 써서 다시 요청하지 않는다', async () => {
@@ -225,6 +225,14 @@ describe('SearchPage', () => {
 
     expect(await screen.findByText("'없는단지' 검색 결과가 없어요")).toBeInTheDocument()
     expect(await screen.findByText(/구 필터를 풀어 보세요/)).toBeInTheDocument()
+  })
+
+  it('구 필터 없이 0건이면 단지명 일부나 법정동 이름으로 찾으라고 안내한다', async () => {
+    setup()
+    renderWithProviders(<SearchPage />, { route: '/?q=역삼1동' })
+
+    expect(await screen.findByText("'역삼1동' 검색 결과가 없어요")).toBeInTheDocument()
+    expect(screen.getByText(/법정동 이름\(예: 가락동\)/)).toBeInTheDocument()
   })
 
   it('서버 오류면 다시 시도 버튼을 보여주고, 누르면 다시 요청한다', async () => {

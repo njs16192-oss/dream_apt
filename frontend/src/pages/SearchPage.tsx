@@ -74,7 +74,7 @@ export function SearchPage() {
 
       <form role="search" onSubmit={(event) => event.preventDefault()} className="flex flex-col gap-2 sm:flex-row">
         <label htmlFor="search-q" className="sr-only">
-          단지명
+          단지명 또는 동
         </label>
         <input
           id="search-q"
@@ -82,7 +82,7 @@ export function SearchPage() {
           value={input}
           onChange={(event) => setInput(event.target.value)}
           maxLength={50}
-          placeholder="단지명 (예: 헬리오시티)"
+          placeholder="단지명 또는 동 (예: 헬리오시티, 가락동)"
           autoComplete="off"
           enterKeyHint="search"
           className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
@@ -116,14 +116,16 @@ export function SearchPage() {
       )}
 
       {showGuide ? (
-        <EmptyState title="단지 이름으로 검색하세요">한 글자부터 검색할 수 있어요. 예: 헬리오시티, 래미안, 롯데캐슬</EmptyState>
+        <EmptyState title="단지 이름이나 동으로 검색하세요">
+          단지명은 한 글자, 동 이름은 두 글자부터 검색할 수 있어요. 예: 헬리오시티, 래미안, 가락동
+        </EmptyState>
       ) : search.isError ? (
         <ErrorState error={search.error} onRetry={() => search.refetch()} showSearchLink={false} />
       ) : search.data === undefined ? (
         <Loading label="검색 중" />
       ) : search.data.length === 0 ? (
         <EmptyState title={`'${term}' 검색 결과가 없어요`}>
-          {selectedRegion ? `${selectedRegion.sggName} 안에서만 찾았어요. 구 필터를 풀어 보세요.` : '단지명 일부만 입력해 보세요.'}
+          {selectedRegion ? `${selectedRegion.sggName} 안에서만 찾았어요. 구 필터를 풀어 보세요.` : '단지명 일부나 법정동 이름(예: 가락동)으로 검색해 보세요.'}
         </EmptyState>
       ) : (
         <section aria-label="검색 결과" className={search.isPlaceholderData ? 'opacity-50 transition-opacity' : undefined}>
