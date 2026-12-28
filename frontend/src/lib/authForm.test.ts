@@ -8,6 +8,7 @@ import {
   TOO_MANY_REQUESTS_MESSAGE,
   utf8Bytes,
   validateLogin,
+  WRONG_PASSWORD_MESSAGE,
   validateSignup,
 } from './authForm'
 
@@ -98,6 +99,7 @@ describe('authErrorMessage', () => {
     [new ApiError(409), 'signup', DUPLICATE_EMAIL_MESSAGE],
     [new ApiError(400, { detail: 'Invalid request content.' }), 'signup', '입력값을 확인해 주세요'],
     [new ApiError(400), 'login', '입력값을 확인해 주세요'],
+    [new ApiError(400), 'withdraw', WRONG_PASSWORD_MESSAGE],
     [new ApiError(403), 'login', '보안 토큰이 만료됐습니다. 다시 시도해 주세요'],
     [new ApiError(429, { detail: '6초 뒤에 다시 시도해 주세요' }), 'login', '6초 뒤에 다시 시도해 주세요'],
     [new ApiError(429, { detail: '720초 뒤에 다시 시도해 주세요' }), 'signup', '720초 뒤에 다시 시도해 주세요'],

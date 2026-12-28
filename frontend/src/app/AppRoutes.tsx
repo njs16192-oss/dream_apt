@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router'
 import { Layout } from '../components/Layout'
 import { Loading } from '../components/Loading'
 import { RequireLogin } from '../components/RequireLogin'
+import { AccountPage } from '../pages/AccountPage'
 import { ComplexPage } from '../pages/ComplexPage'
 import { LoginPage } from '../pages/LoginPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
@@ -37,6 +38,14 @@ export function AppRoutes() {
           element={
             <RequireLogin>
               <NotificationsPage />
+            </RequireLogin>
+          }
+        />
+        <Route
+          path="account"
+          element={
+            <RequireLogin>
+              <AccountPage />
             </RequireLogin>
           }
         />
