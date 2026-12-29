@@ -405,6 +405,10 @@ kubectl delete -k infra/argocd                # argocd 네임스페이스와 CRD
 - **`kubectl delete ns dreamapt`는 이 주석으로 막지 못한다.** 데이터 PVC와 백업 PVC가 함께 지워지고, local-path는 노드의 파일까지 지운다
 - 지운 뒤에는 자동 배포가 없다. 손으로 적용할 때는 `kubectl apply -k "$K"`(deploy 기준)를 쓴다
 
+### 프론트 nginx 오류 원인 찾기
+
+요청 오류 로그는 개인정보 때문에 꺼 두었다(`error_log ... emerg`, ADR 011 개인정보 처리방침). 먼저 같은 이미지를 로컬에서 띄워 재현하고, 서버에서만 나는 오류면 `frontend/nginx.conf`의 `emerg`를 `error`로 바꾸는 PR을 머지했다가 원인을 찾으면 바로 되돌린다. 그동안은 로그에 이메일이 든 주소가 남을 수 있다.
+
 ### 주 1회 백업 내려받기
 
 백업 PVC는 노드 디스크(local-path)에 있다. 서버 디스크를 잃으면 같이 잃으므로 PC로 사본을 받는다.
@@ -433,6 +437,30 @@ docker exec -i dreamapt-postgres pg_restore -l < "/c/dreamapt-backup/server/$F" 
 - `ssh -t`는 쓰지 않는다. 터미널이 붙으면 줄바꿈이 바뀌어 바이너리 파일이 깨진다
 - 서버의 `sudo`가 비밀번호를 물으면 2)가 멈춘다. 그때는 서버에서 `sudo install -m 600 -o ubuntu "$B/$F" ~/"$F"`로 홈에 복사하고 `scp <서버>:"$F" ...`로 받은 뒤 서버의 사본을 지운다
 - `pg_restore -l`은 앞쪽 목차만 읽으므로 잘린 파일도 통과한다. 잘렸는지는 `sha256sum`과 `-f /dev/null`(전체 읽기)로 본다. 로컬 compose DB 컨테이너가 떠 있어야 하고, 서버와 같은 이미지(PostgreSQL 17)라 형식이 맞는다
+
+**오래된 사본 지우기.** PC 사본은 30일이 지나면 지운다. 탈퇴한 회원의 정보가 사본에 남기 때문이다. 처리방침(`/privacy`)에는 최대 60일로 적었다. 매주 받을 때 하고, 몇 주 걸러도 60일은 넘기지 않는다.
+방금 받은 파일이 위 3)을 통과한 뒤에 한다. 가장 최근 파일 하나는 항상 남기므로, 그 파일이 깨졌으면 쓸 수 있는 사본이 없어진다.
+
+```bash
+# 파일 이름의 날짜 기준. server 폴더의 dreamapt-YYYYMMDD-HHMM.dump만 본다 (위 폴더와 하위 폴더는 보지 않는다)
+old_dumps() {
+  local cutoff f d
+  cutoff=$(date -d '30 days ago' +%Y%m%d)
+  find /c/dreamapt-backup/server -maxdepth 1 -type f -name 'dreamapt-*.dump' \
+    | grep -E '/dreamapt-[0-9]{8}-[0-9]{4}\.dump$' | sort | sed '$d' \
+    | while IFS= read -r f; do   # sed '$d': 가장 최근 파일은 뺀다
+        d=${f##*/dreamapt-}; d=${d%%-*}
+        if [ "$d" -lt "$cutoff" ]; then echo "$f"; fi
+      done
+}
+
+# 1) 지울 목록을 본다. 아무것도 안 나오면 지울 것이 없다
+old_dumps
+
+# 2) 목록이 맞으면 지운다
+old_dumps | while IFS= read -r f; do rm -v -- "$f"; done
+```
+- 60일 가까이 새 백업을 받지 못하면 남겨 둔 마지막 파일이 약속한 기간을 넘긴다. 그 전에 새로 받거나 그 파일도 지운다
 
 **되살려 보기.** 받은 파일이 실제로 복원되는지 로컬 컨테이너의 임시 DB `restore_test`에서 본다. 로컬 `dreamapt` DB는 건드리지 않는다. 위 2)와 같은 창에서 한다 (`$F`와 `MSYS_NO_PATHCONV`를 이어서 쓴다).
 
