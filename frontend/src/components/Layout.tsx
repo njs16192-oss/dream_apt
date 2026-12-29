@@ -29,13 +29,18 @@ export function Layout() {
       </main>
       <footer className="border-t border-slate-200 px-4 py-6 text-center text-xs text-slate-500">
         출처: 국토교통부 아파트 매매 실거래가 상세 자료 (서울). 해제된 거래는 제외합니다. 매일 아침 갱신합니다.
+        <p className="mt-3">
+          <Link to="/privacy" className="inline-block px-3 py-1.5 underline-offset-2 hover:underline">
+            개인정보 처리방침
+          </Link>
+        </p>
         <AccountLink />
       </footer>
     </div>
   )
 }
 
-/** 하단의 "내 계정" 링크. 좁은 화면(sm 미만)에서만 보인다. 넓은 화면은 헤더의 이메일이 같은 곳으로 간다 (AuthMenu) */
+/** 하단의 "내 계정" 링크. 좁은 화면(sm 미만)에서만 보인다. 넓은 화면은 헤더에 같은 링크가 있다 (AuthMenu) */
 function AccountLink() {
   const me = useQuery(meQuery)
   if (!me.data) return null
