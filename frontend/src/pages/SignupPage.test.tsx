@@ -39,6 +39,20 @@ describe('SignupPage', () => {
     )
   })
 
+  it('가입 버튼 위에 보관 안내, 만 14세 미만 안내, 처리방침 링크', () => {
+    mockApi({})
+    renderWithProviders(<AppRoutes />, { route: '/signup' })
+
+    const notice = screen.getByText(/가입하면 이메일과 알아볼 수 없게 바꾼 비밀번호를 보관합니다/)
+    expect(notice).toHaveTextContent('언제든 탈퇴하면 지워집니다(백업에는 최대 60일).')
+    expect(notice).toHaveTextContent('만 14세 미만은 가입할 수 없습니다.')
+    const link = screen.getByRole('link', { name: '개인정보 처리방침 (새 탭)' })
+    expect(notice).toContainElement(link)
+    expect(link).toHaveAttribute('href', '/privacy')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(notice.compareDocumentPosition(submitButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('next가 없으면 로그인 링크에도 붙이지 않는다', () => {
     mockApi({})
     renderWithProviders(<AppRoutes />, { route: '/signup' })

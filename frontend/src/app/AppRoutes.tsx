@@ -8,6 +8,7 @@ import { ComplexPage } from '../pages/ComplexPage'
 import { LoginPage } from '../pages/LoginPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { NotificationsPage } from '../pages/NotificationsPage'
+import { PrivacyPage } from '../pages/PrivacyPage'
 import { RegionPage } from '../pages/RegionPage'
 import { SearchPage } from '../pages/SearchPage'
 import { SignupPage } from '../pages/SignupPage'
@@ -25,6 +26,7 @@ export function AppRoutes() {
         <Route path="regions/:sggCd" element={<RegionPage />} />
         <Route path="login" element={<LoginPage />} />
         <Route path="signup" element={<SignupPage />} />
+        <Route path="privacy" element={<PrivacyPage />} />
         <Route
           path="watchlist"
           element={

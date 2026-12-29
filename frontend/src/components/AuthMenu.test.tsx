@@ -60,11 +60,12 @@ describe('AuthMenu', () => {
     expect(screen.queryByRole('link', { name: '로그인' })).not.toBeInTheDocument()
   })
 
-  it('로그인했으면 이메일과 로그아웃 버튼', async () => {
+  it('로그인했으면 내 계정 링크와 로그아웃 버튼. 이메일은 보이지 않는다', async () => {
     mockApi({ 'GET /api/me': { body: ME } })
     renderWithProviders(<AuthMenu />)
 
-    expect(await screen.findByText('user@example.com')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: '내 계정' })).toHaveAttribute('href', '/account')
+    expect(screen.queryByText('user@example.com')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '로그아웃' })).toBeEnabled()
     expect(screen.queryByRole('link', { name: '로그인' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '관심단지' })).toHaveAttribute('href', '/watchlist')
@@ -92,14 +93,14 @@ describe('헤더에서 로그아웃', () => {
     await userEvent.click(await header().findByRole('button', { name: '로그아웃' }))
 
     expect(await header().findByRole('link', { name: '로그인' })).toHaveAttribute('href', '/login?next=%2F')
-    expect(header().queryByText('user@example.com')).not.toBeInTheDocument()
+    expect(header().queryByRole('link', { name: '내 계정' })).not.toBeInTheDocument()
     expect(server.callsTo('POST', '/api/auth/logout')).toHaveLength(1)
     // 로그아웃 뒤 /api/me를 다시 묻지 않는다 (캐시에 null을 직접 넣음)
     expect(server.to('/api/me')).toHaveLength(1)
     expect(screen.getByTestId('location')).toHaveTextContent('/')
   })
 
-  it('로그아웃 요청 중에는 버튼을 막고, 실패하면 이메일을 두고 실패를 알린다', async () => {
+  it('로그아웃 요청 중에는 버튼을 막고, 실패하면 로그인 상태를 두고 실패를 알린다', async () => {
     document.cookie = 'XSRF-TOKEN=t; path=/'
     let respond: (value: { status: number; body: unknown }) => void = () => {}
     mockApi({
@@ -115,7 +116,7 @@ describe('헤더에서 로그아웃', () => {
     respond({ status: 500, body: { status: 500 } })
 
     expect(await header().findByRole('alert')).toHaveTextContent('로그아웃 실패')
-    expect(header().getByText('user@example.com')).toBeInTheDocument()
+    expect(header().getByRole('link', { name: '내 계정' })).toBeInTheDocument()
     expect(header().getByRole('button', { name: '로그아웃' })).toBeEnabled()
   })
 
@@ -287,7 +288,7 @@ describe('헤더 알림 링크와 안 읽은 수', () => {
     try {
       expect(await screen.findByRole('link', { name: '로그인' })).toBeInTheDocument()
       expect(screen.queryByRole('link', { name: /알림/ })).not.toBeInTheDocument()
-      expect(screen.queryByText('user@example.com')).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: '내 계정' })).not.toBeInTheDocument()
     } finally {
       focusManager.setFocused(undefined)
     }

@@ -63,14 +63,14 @@ describe('LoginPage', () => {
     expect(screen.getByText('비밀번호를 입력해 주세요')).toBeInTheDocument()
   })
 
-  it('성공하면 next로 이동하고, 헤더가 내 정보를 /api/me 재요청 없이 보여 준다', async () => {
+  it('성공하면 next로 이동하고, 헤더가 /api/me 재요청 없이 로그인 상태가 된다', async () => {
     withCsrfCookie()
     const server = mockApi({ 'POST /api/auth/login': { body: ME } })
     renderWithProviders(<AppRoutes />, { route: LOGIN })
 
     await fillAndSubmit('  user@example.com ', 'password123')
 
-    expect(await header().findByText('user@example.com')).toBeInTheDocument()
+    expect(await header().findByText('내 계정')).toBeInTheDocument()
     expect(location()).toHaveTextContent(NEXT)
     const [call] = server.callsTo('POST', '/api/auth/login')
     expect(JSON.parse(call.body)).toEqual({ email: 'user@example.com', password: 'password123' })
@@ -115,7 +115,7 @@ describe('LoginPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('이메일 또는 비밀번호가 맞지 않습니다')
     expect(emailInput()).toHaveValue('user@example.com')
     expect(location()).toHaveTextContent('/login')
-    expect(header().queryByText('user@example.com')).not.toBeInTheDocument()
+    expect(header().queryByText('내 계정')).not.toBeInTheDocument()
   })
 
   it('429면 서버의 다시 시도 안내를 보여 주고 화면에 남는다', async () => {
