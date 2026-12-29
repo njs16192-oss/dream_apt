@@ -82,7 +82,7 @@ describe('회원 탈퇴', () => {
 
     expect(await header().findByRole('link', { name: '로그인' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '단지 검색' })).toBeInTheDocument()
-    expect(header().queryByText(ME.email)).not.toBeInTheDocument()
+    expect(header().queryByText('내 계정')).not.toBeInTheDocument()
     expect(footer().queryByRole('link', { name: '내 계정' })).not.toBeInTheDocument()
     expect(log).toEqual(['/account', '/'])
     const [call] = server.callsTo('POST', WITHDRAWAL)
@@ -98,7 +98,7 @@ describe('회원 탈퇴', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('비밀번호가 맞지 않습니다')
     expect(screen.getByTestId('location')).toHaveTextContent('/account')
-    expect(header().getByText(ME.email)).toBeInTheDocument()
+    expect(header().getByText('내 계정')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '탈퇴하기' })).toBeEnabled()
   })
 
@@ -134,13 +134,13 @@ describe('회원 탈퇴', () => {
 })
 
 describe('내 계정으로 가는 길', () => {
-  it('로그인했으면 헤더의 이메일과, 좁은 화면에서만 보이는 하단 링크가 /account로 간다', async () => {
+  it('로그인했으면 헤더의 내 계정 링크와, 좁은 화면에서만 보이는 하단 링크가 /account로 간다', async () => {
     mockLoggedIn()
     renderWithProviders(<AppRoutes />, { route: '/' })
 
-    const email = await header().findByRole('link', { name: `내 계정 (${ME.email})` })
-    expect(email).toHaveAttribute('href', '/account')
-    expect(email).toHaveClass('hidden', 'sm:block')
+    const headerLink = await header().findByRole('link', { name: '내 계정' })
+    expect(headerLink).toHaveAttribute('href', '/account')
+    expect(headerLink).toHaveClass('hidden', 'sm:block')
     const link = footer().getByRole('link', { name: '내 계정' })
     expect(link).toHaveAttribute('href', '/account')
     // jsdom은 CSS를 적용하지 않으므로 클래스로 확인한다
