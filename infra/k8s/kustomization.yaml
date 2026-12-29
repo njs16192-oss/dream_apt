@@ -34,7 +34,7 @@ images:
   - name: ghcr.io/njs16192-oss/dreamapt-backend
     newTag: fc7ceb9549a7658c2b8f16d192d52d9c9d5b3174
   - name: ghcr.io/njs16192-oss/dreamapt-frontend
-    newTag: fc7ceb9549a7658c2b8f16d192d52d9c9d5b3174
+    newTag: 2529c14dd67c4ca127ea55925bff41142754ebd0
   # 로컬·CI와 같은 digest (ADR 012 5절 DB 이미지). postgres와 백업 CronJob이 쓴다
   - name: imresamu/postgis
     digest: sha256:35fe7dceda62bfe7d2965b0ba78d915ff9f901b5e0466d633ecc58421b5b5210
