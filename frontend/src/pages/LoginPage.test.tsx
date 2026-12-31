@@ -1,9 +1,12 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../app/AppRoutes'
 import { mockApi, type MockResponse } from '../test/mockApi'
 import { renderWithProviders } from '../test/render'
+
+// jsdom에서는 지도를 그리지 않는다
+vi.mock('../components/MapView', () => ({ MapView: () => <div data-testid="map" /> }))
 
 const ME = { id: 1, email: 'user@example.com', role: 'USER' }
 /** 로그인 뒤 돌아갈 곳. API를 부르지 않는 화면(없는 주소 → NotFoundPage)이라 mock이 필요 없다 */
@@ -96,7 +99,7 @@ describe('LoginPage', () => {
 
     await fillAndSubmit('user@example.com', 'password123')
 
-    expect(await screen.findByRole('heading', { name: '단지 검색' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '주변 단지' })).toBeInTheDocument()
     expect(location()).toHaveTextContent(/^\/$/)
   })
 

@@ -339,6 +339,17 @@ class ComplexQueryServiceIntegrationTest {
         }
 
         @Test
+        void 좌표가_있으면_위경도를_주고_없으면_null이다() {
+            rows.location(HYUNDAI_A, 37.4851, 127.1222);
+
+            assertThat(service.search("현대", null, 20))
+                    .extracting(ComplexSearchItem::aptSeq, ComplexSearchItem::lat, ComplexSearchItem::lng)
+                    .containsExactlyInAnyOrder(
+                            tuple(HYUNDAI_A, 37.4851, 127.1222),
+                            tuple(HYUNDAI_B, null, null));
+        }
+
+        @Test
         void 한_글자로도_찾는다() {
             assertThat(service.search("현", null, 20)).extracting(ComplexSearchItem::aptSeq)
                     .containsExactlyInAnyOrder(HYUNDAI_A, HYUNDAI_B);
