@@ -118,6 +118,17 @@ class SimulatorServiceIntegrationTest {
         }
 
         @Test
+        void 다른_면적만_거래된_분기도_빠진다() {
+            sale(HELIO, LocalDate.of(2026, 5, 1), 100_000);
+            sale(PARK, LocalDate.of(2026, 5, 1), 130_000);
+            sale(HELIO_SMALL, LocalDate.of(2025, 1, 10), 80_000);
+            rows.trade(PARK.aptSeq(), LocalDate.of(2025, 4, 10)).amount(90_000).area("59.96").insert();
+
+            assertThat(gap(HELIO, PARK).quarters()).extracting(GapQuarter::startMonth)
+                    .containsExactly(YearMonth.of(2026, 4));
+        }
+
+        @Test
         void 짝수_건이면_가운데_두_값의_평균을_HALF_UP으로_반올림한다() {
             // 평균 100,002.5와 200,004.5. ROUND(double)이면 짝수 쪽인 100,002와 200,004가 된다
             sale(HELIO, LocalDate.of(2026, 5, 1), 100_000);
