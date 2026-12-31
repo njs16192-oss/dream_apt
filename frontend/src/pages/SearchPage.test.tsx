@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Link } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '../api/client'
 import { mockApi, type MockResponse } from '../test/mockApi'
@@ -129,6 +130,50 @@ describe('SearchPage', () => {
     // 입력값이 바뀐 뒤 debounce가 끝나도 URL을 다시 쓰지 않는다 (루프 없음)
     expect(urlParams().get('q')).toBe('롯데')
     expect(server.to(SEARCH).map((url) => url.searchParams.get('q'))).toEqual(['헬리오', '롯데'])
+  })
+
+  it('바깥에서 검색어가 지워지면(헤더의 Dream APT 등) 이전 검색어가 되살아나지 않는다', async () => {
+    setup({ 헬리오: [complex()] })
+    renderWithProviders(
+      <>
+        <Link to="/">처음으로</Link>
+        <SearchPage />
+      </>,
+      { route: '/?q=헬리오' },
+    )
+    expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('link', { name: '처음으로' }))
+
+    // 누른 직후: 예전에는 지난 입력값이 URL에 다시 쓰였다가 300ms 뒤에야 지워졌다
+    expect(urlParams().has('q')).toBe(false)
+    expect(searchBox()).toHaveValue('')
+    await wait(400)
+    expect(urlParams().has('q')).toBe(false)
+  })
+
+  it('검색어 없는 주소에서 뒤로 가면 돌아온 검색어를 지우지 않는다', async () => {
+    setup({ 롯데: [complex({ name: '롯데캐슬' })] })
+    renderWithProviders(<SearchPage />, { entries: ['/?q=롯데', '/'] })
+
+    fireEvent.click(screen.getByTestId('history-back'))
+
+    expect(urlParams().get('q')).toBe('롯데')
+    expect(searchBox()).toHaveValue('롯데')
+    expect(await screen.findByText('롯데캐슬')).toBeInTheDocument()
+    await wait(400)
+    expect(urlParams().get('q')).toBe('롯데')
+  })
+
+  it('입력을 지우면 기다리지 않고 바로 URL에서 검색어를 뺀다', async () => {
+    setup({ 헬리오: [complex()] })
+    renderWithProviders(<SearchPage />, { route: '/?q=헬리오&sggCd=11710' })
+    expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
+
+    fireEvent.change(searchBox(), { target: { value: '' } })
+
+    expect(urlParams().has('q')).toBe(false)
+    expect(urlParams().get('sggCd')).toBe('11710')
   })
 
   it('이 화면이 URL에 쓴 값은 입력창으로 되돌리지 않는다 (입력 → URL → 입력 루프 없음)', async () => {

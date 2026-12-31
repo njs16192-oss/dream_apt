@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { complexSearchQuery, regionsQuery, SEARCH_LIMIT } from '../api/queries'
 import { ComplexSearchResult } from '../components/ComplexSearchResult'
@@ -7,11 +7,13 @@ import { EmptyState } from '../components/EmptyState'
 import { ErrorState } from '../components/ErrorState'
 import { Loading } from '../components/Loading'
 import { searchTerm } from '../lib/searchTerm'
-import { useDebouncedValue } from '../lib/useDebouncedValue'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
+/** 입력을 멈춘 뒤 URL에 쓰기까지 기다리는 시간 */
+const DEBOUNCE_MS = 300
+
 /**
- * 검색 조건은 URL(?q=&sggCd=)이 기준이다. 입력창만 로컬 state로 두고 300ms 뒤 URL에 replace로 쓴다.
+ * 검색 조건은 URL(?q=&sggCd=)이 기준이다. 입력창만 로컬 state로 두고 300ms 뒤 URL에 replace로 쓴다. 지웠을 때는 바로 쓴다.
  * 뒤로 가기처럼 URL이 바깥에서 바뀌면 입력창을 URL 값으로 맞춘다.
  */
 export function SearchPage() {
@@ -21,7 +23,6 @@ export function SearchPage() {
   const sggCd = params.get('sggCd') || null
 
   const [input, setInput] = useState(urlQ)
-  const debouncedInput = useDebouncedValue(input, 300)
   // 마지막으로 이 화면이 URL에 쓴 q. URL의 q가 이것과 다르면 바깥에서 바뀐 것이다.
   // 비교 없이 URL → 입력을 따라가게 하면, 입력 → URL → 입력으로 되돌아오는 동안 사용자가 친 글자를 덮어쓴다.
   const lastWrittenQ = useRef(urlQ)
@@ -33,20 +34,37 @@ export function SearchPage() {
     }
   }, [urlQ])
 
+  const writeQ = useCallback(
+    (next: string) => {
+      if (next === lastWrittenQ.current) return
+      lastWrittenQ.current = next
+      setParams(
+        (prev) => {
+          const updated = new URLSearchParams(prev)
+          if (next) updated.set('q', next)
+          else updated.delete('q')
+          return updated
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+
+  // 입력 → URL. 타이머는 지금 입력값으로만 건다. 기다리는 사이 URL의 q가 바깥에서 바뀌면 위 effect가 입력창을 맞추고,
+  // 입력값이 바뀌면서 타이머가 취소되므로 지난 검색어가 다시 쓰이지 않는다.
+  // setParams는 URL이 바뀔 때마다 새 함수라 이 effect도 그때 다시 돈다. 그래서 여기서 바로 쓰면 안 된다:
+  // 아직 URL을 따라가지 못한 입력값으로 방금 바뀐 URL을 덮어쓴다
   useEffect(() => {
-    const next = debouncedInput.trim()
-    if (next === lastWrittenQ.current) return
-    lastWrittenQ.current = next
-    setParams(
-      (prev) => {
-        const updated = new URLSearchParams(prev)
-        if (next) updated.set('q', next)
-        else updated.delete('q')
-        return updated
-      },
-      { replace: true },
-    )
-  }, [debouncedInput, setParams])
+    const timer = setTimeout(() => writeQ(input.trim()), DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [input, writeQ])
+
+  function changeInput(value: string) {
+    setInput(value)
+    // 지웠으면 기다리지 않는다. 이전 결과가 남아 보이지 않게
+    if (value.trim() === '') writeQ('')
+  }
 
   function changeRegion(value: string) {
     setParams(
@@ -65,8 +83,7 @@ export function SearchPage() {
 
   const term = searchTerm(urlQ)
   const search = useQuery({ ...complexSearchQuery(term ?? '', sggCd), enabled: term !== null })
-  // 입력을 지웠으면 URL 반영(300ms)을 기다리지 않고 바로 안내로 돌아간다. 이전 결과가 남아 보이지 않게
-  const showGuide = term === null || input.trim() === ''
+  const showGuide = term === null
 
   return (
     <div className="space-y-4">
@@ -80,7 +97,7 @@ export function SearchPage() {
           id="search-q"
           type="search"
           value={input}
-          onChange={(event) => setInput(event.target.value)}
+          onChange={(event) => changeInput(event.target.value)}
           maxLength={50}
           placeholder="단지명 또는 동 (예: 헬리오시티, 가락동)"
           autoComplete="off"
