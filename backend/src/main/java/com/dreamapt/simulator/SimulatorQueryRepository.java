@@ -17,7 +17,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class SimulatorQueryRepository {
 
-    // TODO(재승): 두 집의 분기별 중앙값·건수 (ADR 013 ①)
+    // 두 집의 분기별 중앙값·건수 (ADR 013 ①). 한 번 읽어서 FILTER로 두 집을 나눈다.
+    // apt_seq IN은 결과에는 필요 없지만, 뷰의 is_bulk 윈도 계산 전에 두 단지로 거르게 한다 (ADR 007 ③)
     // 입력: :fromAptSeq, :fromArea, :toAptSeq, :toArea, :toExclusive (계약일이 이 날짜보다 이른 거래만)
     // 출력 (분기 오름차순, 두 집 모두 거래가 없는 분기는 행 없음):
     //   quarter      date  분기 첫날
@@ -26,6 +27,21 @@ public class SimulatorQueryRepository {
     //   to_median    int   목표 집 중앙값, 거래가 없으면 null
     //   to_count           목표 집 거래 수, 거래가 없으면 0
     private static final String QUARTERLY_PRICES = """
+            SELECT date_trunc('quarter', deal_date::timestamp)::date AS quarter,
+                    ROUND((percentile_cont(0.5) WITHIN GROUP (ORDER BY deal_amount)
+                            FILTER (WHERE apt_seq = :fromAptSeq AND area_group = :fromArea))::numeric)::int AS from_median,
+                    count(*) FILTER (WHERE apt_seq = :fromAptSeq AND area_group = :fromArea) AS from_count,
+                    ROUND((percentile_cont(0.5) WITHIN GROUP (ORDER BY deal_amount)
+                            FILTER (WHERE apt_seq = :toAptSeq AND area_group = :toArea))::numeric)::int AS to_median,
+                    count(*) FILTER (WHERE apt_seq = :toAptSeq AND area_group = :toArea) AS to_count
+            FROM valid_apt_trade
+            WHERE apt_seq IN (:fromAptSeq, :toAptSeq)
+            AND ( (apt_seq = :fromAptSeq AND area_group = :fromArea)
+                OR (apt_seq = :toAptSeq AND area_group = :toArea) )
+            AND NOT is_bulk
+            AND deal_date < :toExclusive
+            GROUP BY 1
+            ORDER BY 1
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
