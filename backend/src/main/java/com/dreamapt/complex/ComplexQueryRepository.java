@@ -28,7 +28,8 @@ public class ComplexQueryRepository {
     // 이름 부분 일치·유사도 또는 법정동 앞부분(2글자 이상)으로 찾고, 이름 일치 → 동 일치 → 유사도만 일치 순으로 정렬한다.
     // 최근 거래 수는 LATERAL 안에서 apt_seq 조건으로 세서 뷰의 윈도가 그 단지에만 계산되게 한다
     private static final String SEARCH = """
-            SELECT c.apt_seq, c.name, c.sgg_cd, r.sgg_nm, c.umd_nm, c.build_year, recent.cnt AS recent_trade_count
+            SELECT c.apt_seq, c.name, c.sgg_cd, r.sgg_nm, c.umd_nm, c.build_year,
+                   ST_Y(c.location) AS lat, ST_X(c.location) AS lng, recent.cnt AS recent_trade_count
             FROM apt_complex c
             LEFT JOIN region r ON r.sgg_cd = c.sgg_cd
             CROSS JOIN LATERAL (
@@ -144,6 +145,8 @@ public class ComplexQueryRepository {
                 rs.getString("sgg_nm"),
                 rs.getString("umd_nm"),
                 getInteger(rs, "build_year"),
+                getDouble(rs, "lat"),
+                getDouble(rs, "lng"),
                 rs.getInt("recent_trade_count")));
     }
 

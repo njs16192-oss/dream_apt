@@ -46,16 +46,16 @@ class ComplexControllerTest {
     @Test
     void 검색_응답_형식과_기본_개수() throws Exception {
         given(service.search("헬리오", null, 20)).willReturn(List.of(
-                new ComplexSearchItem("11710-8865", "헬리오시티", "11710", "송파구", "가락동", 2018, 152),
-                new ComplexSearchItem("11500-1", "헬리오", "11500", "강서구", null, null, 0)));
+                new ComplexSearchItem("11710-8865", "헬리오시티", "11710", "송파구", "가락동", 2018, 37.499077, 127.112296, 152),
+                new ComplexSearchItem("11500-1", "헬리오", "11500", "강서구", null, null, null, null, 0)));
 
         mockMvc.perform(get("/api/complexes").param("q", "헬리오"))
                 .andExpect(status().isOk())
                 .andExpect(json("""
                         [{"aptSeq":"11710-8865","name":"헬리오시티","sggCd":"11710","sggName":"송파구",\
-                        "umdName":"가락동","buildYear":2018,"recentTradeCount":152},\
+                        "umdName":"가락동","buildYear":2018,"lat":37.499077,"lng":127.112296,"recentTradeCount":152},\
                         {"aptSeq":"11500-1","name":"헬리오","sggCd":"11500","sggName":"강서구",\
-                        "umdName":null,"buildYear":null,"recentTradeCount":0}]"""));
+                        "umdName":null,"buildYear":null,"lat":null,"lng":null,"recentTradeCount":0}]"""));
     }
 
     @Test

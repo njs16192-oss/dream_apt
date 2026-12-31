@@ -13,6 +13,8 @@ public record ComplexSearchItem(
         @Schema(description = "시군구 이름", example = "송파구") String sggName,
         @Schema(description = "법정동 이름", example = "가락동", nullable = true) String umdName,
         @Schema(description = "준공연도", example = "2018", nullable = true) Integer buildYear,
+        @Schema(description = "위도 (WGS84). 좌표를 찾지 못한 단지는 null", example = "37.499077", nullable = true) Double lat,
+        @Schema(description = "경도 (WGS84). 좌표를 찾지 못한 단지는 null", example = "127.112296", nullable = true) Double lng,
         @Schema(description = "기준일 전 12개월 유효 거래 수. " + BULK_EXCLUDED + " 검색 정렬 기준이다", example = "152")
         int recentTradeCount) {
 }

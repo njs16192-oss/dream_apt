@@ -651,6 +651,18 @@ export interface components {
              */
             buildYear: number | null;
             /**
+             * Format: double
+             * @description 위도 (WGS84). 좌표를 찾지 못한 단지는 null
+             * @example 37.499077
+             */
+            lat: number | null;
+            /**
+             * Format: double
+             * @description 경도 (WGS84). 좌표를 찾지 못한 단지는 null
+             * @example 127.112296
+             */
+            lng: number | null;
+            /**
              * Format: int32
              * @description 기준일 전 12개월 유효 거래 수. 일괄 거래 제외. 검색 정렬 기준이다
              * @example 152

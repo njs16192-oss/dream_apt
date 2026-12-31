@@ -19,6 +19,8 @@ function complex(overrides: Partial<Schemas['ComplexSearchItem']> = {}): Schemas
     sggName: '송파구',
     umdName: '가락동',
     buildYear: 2018,
+    lat: 37.499077,
+    lng: 127.112296,
     recentTradeCount: 412,
     ...overrides,
   }
