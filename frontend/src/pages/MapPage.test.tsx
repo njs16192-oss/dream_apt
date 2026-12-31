@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '../api/client'
+import type { MapItem } from '../components/MapView'
 import { mockApi, type MockResponse } from '../test/mockApi'
 import { renderWithProviders } from '../test/render'
 import { MapPage } from './MapPage'
@@ -17,9 +18,8 @@ vi.mock('../components/MapView', () => ({
 }))
 const mapProps = () =>
   map.props as {
-    center: { lat: number; lng: number }
-    radius: number
-    items: Schemas['NearbyComplex'][]
+    area: { center: { lat: number; lng: number }; radius: number }
+    items: MapItem[]
     onCenterChange: (lat: number, lng: number) => void
     onSelect: (aptSeq: string) => void
   }
@@ -102,9 +102,9 @@ describe('MapPage', () => {
     renderPage()
 
     await screen.findByRole('region', { name: '주변 단지 목록' })
-    expect(mapProps().center).toMatchObject({ lat: 37.499077, lng: 127.112296 })
-    expect(mapProps().radius).toBe(1000)
-    expect(mapProps().items.map((i) => i.aptSeq)).toEqual(['11710-8865'])
+    expect(mapProps().area.center).toMatchObject({ lat: 37.499077, lng: 127.112296 })
+    expect(mapProps().area.radius).toBe(1000)
+    expect(mapProps().items).toMatchObject([{ aptSeq: '11710-8865', lat: 37.5, lng: 127.1, tooltip: '헬리오시티 · 0m' }])
   })
 
   it('반경을 바꾸면 URL을 replace하고 그 반경으로 다시 요청한다', async () => {

@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import type { Schemas } from '../api/client'
 import { NEARBY_LIMIT, nearbyComplexesQuery } from '../api/queries'
@@ -30,6 +30,12 @@ export function MapPage() {
 
   const nearby = useQuery(nearbyComplexesQuery(state.lat, state.lng, state.radius))
 
+  const nearbyItems = nearby.data?.items
+  const mapItems = useMemo(
+    () => (nearbyItems ?? []).map((item) => ({ ...item, tooltip: `${item.name} · ${formatDistance(item.distanceM)}` })),
+    [nearbyItems],
+  )
+
   const changeCenter = useCallback(
     (lat: number, lng: number) => {
       // 멀리 축소한 뒤 한국 밖(바다 등)을 누르면 무시한다. URL에 쓰면 기본 중심(서울시청)으로 보정돼 엉뚱한 곳으로 튄다
@@ -51,9 +57,8 @@ export function MapPage() {
       {/* Leaflet은 pane·컨트롤에 z-index(400–1000)를 쓴다. isolate로 가둬 헤더 위로 올라오지 않게 한다 */}
       <div className="isolate overflow-hidden rounded-xl border border-slate-200">
         <MapView
-          center={state}
-          radius={state.radius}
-          items={nearby.data?.items ?? []}
+          area={{ center: state, radius: state.radius }}
+          items={mapItems}
           onCenterChange={changeCenter}
           onSelect={select}
         />
