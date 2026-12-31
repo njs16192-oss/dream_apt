@@ -6,7 +6,7 @@ type Props = {
   /** 404일 때 보여줄 문구. 예: "단지를 찾을 수 없어요" */
   notFoundTitle?: string
   onRetry?: () => void
-  /** 4xx일 때 "단지 검색으로 가기" 링크. 검색 페이지 안에서는 자기 자신을 가리키므로 끈다 */
+  /** 4xx일 때 "단지 검색으로 가기" 링크. 검색 화면(/) 안에서는 자기 자신을 가리키므로 끈다 */
   showSearchLink?: boolean
 }
 

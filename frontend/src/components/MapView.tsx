@@ -31,7 +31,7 @@ type Props = {
 /**
  * Leaflet 지도. 마커가 최대 수백 개라 canvas로 그린다 (preferCanvas).
  * 지도는 한 번 만들고 반경 원·마커만 바꾼다. StrictMode에서 effect가 두 번 돌아도 cleanup의 remove()로
- * "Map container is already initialized"를 막는다. Leaflet이 pane에 z-index를 쓰므로 부모가 isolate로 가둔다.
+ * "Map container is already initialized"를 막는다. 높이는 부모가 정한다 (불러오는 동안의 빈칸과 같게). Leaflet이 pane에 z-index를 쓰므로 부모가 isolate로 가둔다.
  */
 export function MapView({ area, items, onCenterChange, onSelect }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -127,5 +127,5 @@ export function MapView({ area, items, onCenterChange, onSelect }: Props) {
     if (map.getZoom() === undefined) map.setView(SEOUL_VIEW.center, SEOUL_VIEW.zoom)
   }, [])
 
-  return <div ref={containerRef} role="region" aria-label="단지 지도" className="h-72 w-full sm:h-[420px]" />
+  return <div ref={containerRef} role="region" aria-label="단지 지도" className="h-full w-full" />
 }

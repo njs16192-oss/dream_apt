@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 /** 이 문서를 배포하는 날. 내용을 바꾸면 같이 바꾼다 */
-const EFFECTIVE_DATE = '2026년 12월 29일'
+const EFFECTIVE_DATE = '2026년 12월 31일'
 
 const CONTACT_EMAIL = 'project408seoul@gmail.com'
 const ORACLE_INQUIRY_URL = 'https://www.oracle.com/legal/data-privacy-inquiry-form/'
@@ -66,8 +66,8 @@ export function PrivacyPage() {
 
       <Section title="지도">
         <p>
-          지도 화면을 열면 브라우저가 OpenStreetMap에서 지도 그림을 직접 받습니다. 이때 접속 IP가 OpenStreetMap에
-          전달됩니다.
+          첫 화면처럼 지도가 있는 화면을 열면 브라우저가 OpenStreetMap에서 지도 그림을 직접 받습니다. 이때 접속 IP가
+          OpenStreetMap에 전달됩니다.
         </p>
       </Section>
 

@@ -1,27 +1,28 @@
-import { lazy, Suspense } from 'react'
-import { Route, Routes } from 'react-router'
+import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { Layout } from '../components/Layout'
-import { Loading } from '../components/Loading'
 import { RequireLogin } from '../components/RequireLogin'
 import { AccountPage } from '../pages/AccountPage'
 import { ComplexPage } from '../pages/ComplexPage'
+import { ExplorePage } from '../pages/ExplorePage'
 import { LoginPage } from '../pages/LoginPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { NotificationsPage } from '../pages/NotificationsPage'
 import { PrivacyPage } from '../pages/PrivacyPage'
 import { RegionPage } from '../pages/RegionPage'
-import { SearchPage } from '../pages/SearchPage'
 import { SignupPage } from '../pages/SignupPage'
 import { WatchlistPage } from '../pages/WatchlistPage'
 
-// 지도 화면은 Leaflet(+CSS)을 쓰므로 따로 나눠 불러온다. 다른 화면의 번들 크기에 들어가지 않는다
-const MapPage = lazy(() => import('../pages/MapPage').then((module) => ({ default: module.MapPage })))
+/** 옛 지도 주소. 검색과 한 화면으로 합쳐져서 쿼리(lat·lng·r)를 그대로 들고 첫 화면으로 간다 */
+function MapRedirect() {
+  const { search } = useLocation()
+  return <Navigate to={{ pathname: '/', search }} replace />
+}
 
 export function AppRoutes() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={<SearchPage />} />
+        <Route index element={<ExplorePage />} />
         <Route path="complexes/:aptSeq" element={<ComplexPage />} />
         <Route path="regions/:sggCd" element={<RegionPage />} />
         <Route path="login" element={<LoginPage />} />
@@ -51,14 +52,7 @@ export function AppRoutes() {
             </RequireLogin>
           }
         />
-        <Route
-          path="map"
-          element={
-            <Suspense fallback={<Loading label="지도 불러오는 중" />}>
-              <MapPage />
-            </Suspense>
-          }
-        />
+        <Route path="map" element={<MapRedirect />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

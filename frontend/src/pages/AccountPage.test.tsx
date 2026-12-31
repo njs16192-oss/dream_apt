@@ -81,7 +81,7 @@ describe('회원 탈퇴', () => {
     await submitPassword('password123')
 
     expect(await header().findByRole('link', { name: '로그인' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '단지 검색' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '주변 단지' })).toBeInTheDocument()
     expect(header().queryByText('내 계정')).not.toBeInTheDocument()
     expect(footer().queryByRole('link', { name: '내 계정' })).not.toBeInTheDocument()
     expect(log).toEqual(['/account', '/'])

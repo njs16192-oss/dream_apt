@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_CENTER,
   DEFAULT_RADIUS,
-  isCanonical,
   isInServiceArea,
   mapPath,
   mapSearchParams,
@@ -21,7 +20,6 @@ describe('isInServiceArea', () => {
 })
 
 const parse = (search: string) => parseMapParams(new URLSearchParams(search))
-const canonical = (search: string) => isCanonical(new URLSearchParams(search))
 
 describe('parseMapParams', () => {
   it('범위 안의 위경도와 선택지 반경을 그대로 쓴다', () => {
@@ -53,23 +51,13 @@ describe('parseMapParams', () => {
   })
 })
 
-describe('isCanonical', () => {
-  it('세 값이 모두 보정된 모양이어야 한다', () => {
-    expect(canonical('lat=37.499077&lng=127.112296&r=1000')).toBe(true)
-    expect(canonical('')).toBe(false)
-    expect(canonical('lat=37.499077&lng=127.112296')).toBe(false)
-    expect(canonical('lat=37.4990774999&lng=127.112296&r=1000')).toBe(false)
-    expect(canonical('lat=37.499077&lng=127.112296&r=1500')).toBe(false)
-  })
-})
-
 describe('mapSearchParams·mapPath', () => {
   it('세 값을 모두 쓴다', () => {
     expect(mapSearchParams({ lat: 37.5665, lng: 126.978, radius: 1000 }).toString()).toBe(
       'lat=37.5665&lng=126.978&r=1000',
     )
     expect(mapPath({ lat: 37.4990774999, lng: 127.112296, radius: 500 })).toBe(
-      '/map?lat=37.499077&lng=127.112296&r=500',
+      '/?lat=37.499077&lng=127.112296&r=500',
     )
   })
 })

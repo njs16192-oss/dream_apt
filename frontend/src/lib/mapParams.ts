@@ -35,7 +35,7 @@ export function parseMapParams(params: URLSearchParams): MapState {
   return { lat: roundCoord(center.lat), lng: roundCoord(center.lng), radius }
 }
 
-/** 지도 화면 주소의 쿼리. 항상 세 값을 모두 쓴다 (공유한 주소가 같은 화면을 보여준다) */
+/** 주변 모드 주소의 쿼리. 항상 세 값을 모두 쓴다 (공유한 주소가 같은 화면을 보여준다) */
 export function mapSearchParams(state: MapState): URLSearchParams {
   return new URLSearchParams({
     lat: String(roundCoord(state.lat)),
@@ -44,15 +44,9 @@ export function mapSearchParams(state: MapState): URLSearchParams {
   })
 }
 
-/** 지금 주소가 이미 보정된 모양인가. 아니면 화면이 replace로 고친다 */
-export function isCanonical(params: URLSearchParams): boolean {
-  const canonical = mapSearchParams(parseMapParams(params))
-  return ['lat', 'lng', 'r'].every((key) => params.get(key) === canonical.get(key))
-}
-
-/** 지도 화면 경로. 단지 상세의 "주변 단지 지도" 링크 등에 쓴다 */
+/** 그 중심의 주변 단지를 보여주는 첫 화면 주소. 단지 상세의 "주변 단지 지도" 링크 등에 쓴다 */
 export function mapPath(state: MapState): string {
-  return `/map?${mapSearchParams(state).toString()}`
+  return `/?${mapSearchParams(state).toString()}`
 }
 
 function parseCoord(raw: string | null, [min, max]: readonly [number, number]): number | null {

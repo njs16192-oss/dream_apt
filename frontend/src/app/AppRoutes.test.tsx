@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { mockApi } from '../test/mockApi'
 import { renderWithProviders } from '../test/render'
@@ -8,24 +8,29 @@ import { AppRoutes } from './AppRoutes'
 vi.mock('../components/MapView', () => ({ MapView: () => <div data-testid="map" /> }))
 
 describe('AppRoutes', () => {
-  it('/ 는 검색 페이지를 공통 레이아웃 안에 보여준다', () => {
+  it('/ 는 검색창과 지도가 있는 첫 화면을 공통 레이아웃 안에 보여준다', () => {
     renderWithProviders(<AppRoutes />, { route: '/' })
 
-    expect(screen.getByRole('heading', { name: '단지 검색' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '주변 단지' })).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: '단지명 또는 동' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Dream APT' })).toHaveAttribute('href', '/')
-    expect(screen.getByRole('link', { name: '지도' })).toHaveAttribute('href', '/map')
+    expect(screen.queryByRole('link', { name: '지도' })).not.toBeInTheDocument()
     expect(screen.getByText(/출처: 국토교통부/)).toBeInTheDocument()
   })
 
-  it('지도 화면은 따로 불러온 뒤 반경 검색을 요청한다', async () => {
+  it('옛 지도 주소(/map)는 쿼리를 그대로 들고 첫 화면으로 replace한다', async () => {
     const server = mockApi({
-      '/api/complexes/nearby': { body: { lat: 37.5665, lng: 126.978, radius: 1000, totalCount: 0, items: [] } },
+      '/api/complexes/nearby': { body: { lat: 37.5, lng: 127.1, radius: 2000, totalCount: 0, items: [] } },
     })
-    renderWithProviders(<AppRoutes />, { route: '/map' })
+    renderWithProviders(<AppRoutes />, { entries: ['/privacy', '/map?lat=37.5&lng=127.1&r=2000'] })
 
-    expect(await screen.findByRole('heading', { name: '주변 단지' })).toBeInTheDocument()
     expect(await screen.findByText('반경 안에 단지가 없어요')).toBeInTheDocument()
-    expect(server.to('/api/complexes/nearby')).toHaveLength(1)
+    expect(screen.getByTestId('map')).toBeInTheDocument()
+    expect(screen.getByTestId('location')).toHaveTextContent('/?lat=37.5&lng=127.1&r=2000')
+    expect(server.to('/api/complexes/nearby').map((url) => url.searchParams.get('radius'))).toEqual(['2000'])
+    // 뒤로 가면 /map을 거쳐 다시 튕기지 않고 그 전 화면으로 간다
+    fireEvent.click(screen.getByTestId('history-back'))
+    expect(screen.getByTestId('location')).toHaveTextContent('/privacy')
   })
 
   it('단지 상세는 경로의 aptSeq로 단지를 불러온다', async () => {

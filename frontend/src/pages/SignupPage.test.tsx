@@ -1,9 +1,12 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../app/AppRoutes'
 import { mockApi, type MockResponse } from '../test/mockApi'
 import { renderWithProviders } from '../test/render'
+
+// jsdom에서는 지도를 그리지 않는다
+vi.mock('../components/MapView', () => ({ MapView: () => <div data-testid="map" /> }))
 
 const NEXT = '/somewhere?x=1'
 const SIGNUP = `/signup?next=${encodeURIComponent(NEXT)}`
@@ -185,7 +188,7 @@ describe('SignupPage', () => {
     mockApi({ 'GET /api/me': { body: { id: 1, email: 'user@example.com', role: 'USER' } }, '/api/regions': { body: [] } })
     renderWithProviders(<AppRoutes />, { route: `/signup?next=${encodeURIComponent('//evil.com')}` })
 
-    expect(await screen.findByRole('heading', { name: '단지 검색' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '주변 단지' })).toBeInTheDocument()
     expect(location()).toHaveTextContent(/^\/$/)
   })
 

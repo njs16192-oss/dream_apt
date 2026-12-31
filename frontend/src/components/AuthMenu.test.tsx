@@ -149,7 +149,7 @@ describe('헤더에서 로그아웃', () => {
     await screen.findByText('관심단지가 없어요')
     await userEvent.click(header().getByRole('button', { name: '로그아웃' }))
 
-    expect(await screen.findByRole('heading', { name: '단지 검색' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '주변 단지' })).toBeInTheDocument()
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/)
     expect(header().getByRole('link', { name: '로그인' })).toHaveAttribute('href', '/login?next=%2F')
     expect(log.some((path) => path.startsWith('/login'))).toBe(false)
@@ -167,7 +167,7 @@ describe('헤더에서 로그아웃', () => {
 
     await userEvent.click(await header().findByRole('button', { name: '로그아웃' }))
 
-    expect(await screen.findByRole('heading', { name: '단지 검색' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '주변 단지' })).toBeInTheDocument()
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/)
   })
 

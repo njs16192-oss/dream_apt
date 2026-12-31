@@ -146,7 +146,7 @@ describe('ComplexPage', () => {
 
     expect(await screen.findByRole('link', { name: '주변 단지 지도 →' })).toHaveAttribute(
       'href',
-      '/map?lat=37.499077&lng=127.112296&r=1000',
+      '/?lat=37.499077&lng=127.112296&r=1000',
     )
   })
 
