@@ -50,7 +50,8 @@ public class SecurityConfig {
         http
                 .authorizeHttpRequests(auth -> auth
                         // 위에서부터 처음 맞는 규칙 하나만 적용된다
-                        .requestMatchers(HttpMethod.GET, "/api/ping", "/api/complexes/**", "/api/regions/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/ping", "/api/complexes/**", "/api/regions/**",
+                                "/api/simulator/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login", "/api/auth/logout")
                         .permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**")

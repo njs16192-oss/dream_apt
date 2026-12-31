@@ -148,6 +148,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/simulator/gap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 가격 차이 추이
+         * @description 두 집의 분기별 중앙값과 차이(목표 집 − 지금 집). 2020년부터 전체를 준다. 일괄 거래 제외. 한쪽만 거래가 있는 분기는 다른 쪽과 차이가 null이고, 두 집 모두 거래가 없는 분기는 빠진다. 두 집이 같으면 400, 단지가 없거나 그 면적 그룹의 유효 거래(일괄 거래 포함)가 한 번도 없으면 404
+         */
+        get: operations["gap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/regions": {
         parameters: {
             query?: never;
@@ -414,6 +434,87 @@ export interface components {
             email: string;
             /** @enum {string} */
             role: "USER" | "ADMIN";
+        };
+        /** @description 비교하는 집 */
+        GapHome: {
+            /**
+             * @description 단지 ID
+             * @example 11710-8865
+             */
+            aptSeq: string;
+            /**
+             * @description 단지명
+             * @example 헬리오시티
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description 면적 그룹 (전용면적 정수 반올림, ㎡)
+             * @example 85
+             */
+            areaGroup: number;
+        };
+        /** @description 한 분기의 두 집 가격과 차이. 일괄 거래 제외. */
+        GapQuarter: {
+            /**
+             * Format: yyyy-MM
+             * @description 분기의 첫 달
+             * @example 2026-07
+             */
+            startMonth: string;
+            /**
+             * Format: int32
+             * @description 지금 집의 계약 금액 중앙값. 단위: 만원. 거래가 없으면 null
+             * @example 245000
+             */
+            fromMedian: number | null;
+            /**
+             * Format: int32
+             * @description 지금 집의 유효 거래 수. 일괄 거래 제외.
+             * @example 12
+             */
+            fromCount: number;
+            /**
+             * Format: int32
+             * @description 목표 집의 계약 금액 중앙값. 단위: 만원. 거래가 없으면 null
+             * @example 310000
+             */
+            toMedian: number | null;
+            /**
+             * Format: int32
+             * @description 목표 집의 유효 거래 수. 일괄 거래 제외.
+             * @example 4
+             */
+            toCount: number;
+            /**
+             * Format: int32
+             * @description 차이 = 목표 집 − 지금 집. 단위: 만원. 양수면 목표 집이 더 비싸다. 한쪽이라도 거래가 없으면 null
+             * @example 65000
+             */
+            gap: number | null;
+            /** @description 집계 중. 분기의 마지막 달 ≥ provisionalFrom이면 true. 신고·해제가 더 반영되어 값이 바뀔 수 있다 */
+            provisional: boolean;
+        };
+        /** @description 두 집의 분기별 가격 차이 추이 */
+        PriceGap: {
+            /**
+             * Format: date
+             * @description 기준일 (서울 날짜)
+             * @example 2026-10-25
+             */
+            baseDate: string;
+            /**
+             * Format: yyyy-MM
+             * @description 이 달부터 집계 중
+             * @example 2026-09
+             */
+            provisionalFrom: string;
+            /** @description 지금 집 */
+            from: components["schemas"]["GapHome"];
+            /** @description 목표 집 */
+            to: components["schemas"]["GapHome"];
+            /** @description 분기 오름차순. 두 집 모두 거래가 없는 분기는 없다 */
+            quarters: components["schemas"]["GapQuarter"][];
         };
         /** @description 시군구 */
         RegionItem: {
@@ -1208,6 +1309,37 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    gap: {
+        parameters: {
+            query: {
+                /**
+                 * @description 지금 집 (단지 ID:면적 그룹)
+                 * @example 11710-8865:85
+                 */
+                from: string;
+                /**
+                 * @description 목표 집 (단지 ID:면적 그룹)
+                 * @example 11710-6266:85
+                 */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PriceGap"];
                 };
             };
         };

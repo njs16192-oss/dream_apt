@@ -67,6 +67,7 @@ class SecurityRulesIntegrationTest {
             "GET,    /api/ping,                     pass, pass, pass",
             "GET,    /api/regions,                  pass, pass, pass",
             "GET,    /api/complexes/1/trades,       pass, pass, pass",
+            "GET,    /api/simulator/gap,            pass, pass, pass",
             // API 문서·health
             "GET,    /v3/api-docs/public,           pass, pass, pass",
             "GET,    /swagger-ui.html,              pass, pass, pass",
@@ -95,6 +96,7 @@ class SecurityRulesIntegrationTest {
             // 규칙에 없는 것은 거부 (조회 경로라도 GET이 아니면, 없는 경로도)
             "POST,   /api/complexes,                401,  403,  403",
             "DELETE, /api/regions,                  401,  403,  403",
+            "POST,   /api/simulator/gap,            401,  403,  403",
             "GET,    /api/unknown,                  401,  403,  403",
             "GET,    /actuator/env,                 401,  403,  403",
             "POST,   /actuator/health/liveness,     401,  403,  403",
