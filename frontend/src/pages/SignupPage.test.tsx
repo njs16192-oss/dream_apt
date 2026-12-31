@@ -51,6 +51,8 @@ describe('SignupPage', () => {
     expect(notice).toHaveTextContent('만 14세 미만은 가입할 수 없습니다.')
     const link = screen.getByRole('link', { name: '개인정보 처리방침 (새 탭)' })
     expect(notice).toContainElement(link)
+    // 세 문장과 링크가 한 줄씩
+    expect(notice.querySelectorAll('br')).toHaveLength(3)
     expect(link).toHaveAttribute('href', '/privacy')
     expect(link).toHaveAttribute('target', '_blank')
     expect(notice.compareDocumentPosition(submitButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

@@ -116,8 +116,12 @@ export function SignupPage() {
         )}
         <p className="text-xs text-slate-500">비밀번호를 잊으면 아직 되찾을 수 없어요. 잘 기억해 두세요.</p>
         <p className="text-xs text-slate-500">
-          가입하면 이메일과 알아볼 수 없게 바꾼 비밀번호를 보관합니다. 언제든 탈퇴하면 지워집니다(백업에는 최대 60일).
-          만 14세 미만은 가입할 수 없습니다.{' '}
+          가입하면 이메일과 알아볼 수 없게 바꾼 비밀번호를 보관합니다.
+          <br />
+          언제든 탈퇴하면 지워집니다(백업에는 최대 60일).
+          <br />
+          만 14세 미만은 가입할 수 없습니다.
+          <br />
           {/* 새 탭으로 연다. 같은 탭에서 옮기면 입력하던 내용이 사라진다 */}
           <Link to="/privacy" target="_blank" className="font-medium underline underline-offset-2">
             개인정보 처리방침 (새 탭)
