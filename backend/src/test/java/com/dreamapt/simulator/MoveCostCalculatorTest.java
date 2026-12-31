@@ -16,6 +16,7 @@ class MoveCostCalculatorTest {
     @CsvSource({
             // 매수가, 면적, 취득세, 지방교육세, 농특세
             "70000, 86, 1169, 117, 140",
+            "70000, 85, 1169, 117, 0",
     })
     void 매수가와_면적으로_세금을_계산한다(int toPrice, int toArea, int acquisitionTax, int educationTax, int ruralTax) {
         MoveCost cost = MoveCostCalculator.calculate(new MoveCostInput(100_000, toPrice, toArea, 0, 0, 0));
