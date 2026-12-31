@@ -385,3 +385,25 @@ limit이 있는 Pod가 모두 한도까지 쓴다고 보면 (limit이 없는 것
 **서버에서 확인한 것 (2026-12-27).**
 - 연결한 뒤 backend·frontend와 cert-manager까지 `Synced` / `Healthy`이고, 기존 Pod는 재시작하지 않았다
 - 그 뒤 #48을 머지하자 frontend만 새 이미지로 교체됐다
+
+### 보안 헤더
+
+프론트 응답에는 보안 헤더가 없었다. [`frontend/nginx.conf`](../../frontend/nginx.conf)의 `server`에서 붙인다. `/api` 응답은 Spring Security 기본값(`nosniff`, `X-Frame-Options: DENY` 등)이 이미 붙어서 그대로 둔다.
+
+| 헤더 | 값 | 이유 |
+|---|---|---|
+| `Content-Security-Policy` | 기본 `'self'`, 이미지만 `data:`와 `https://tile.openstreetmap.org` 추가, `object-src`·`frame-ancestors`는 `'none'` | 다른 곳의 스크립트와 인라인 스크립트를 막아 XSS 피해를 줄인다. 남의 사이트가 iframe으로 감싸지 못한다 |
+| `X-Frame-Options` | `DENY` | `frame-ancestors`를 모르는 옛 브라우저용 |
+| `X-Content-Type-Options` | `nosniff` | 브라우저가 파일 종류를 추측하지 않게 한다 |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | OSM 타일 이용 정책이 Referer를 요구해서 `no-referrer`는 쓸 수 없다. 다른 사이트에는 도메인만 간다 |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` | 쓰지 않는 기능을 끈다. "내 위치" 기능을 만들면 `geolocation`을 연다 |
+
+- **타일 주소(`VITE_MAP_TILE_URL`)를 바꾸면 CSP의 `img-src`도 같이 고친다.** 안 고치면 브라우저가 타일을 막아 지도 배경이 비어 보인다. `npm run dev`에는 이 헤더가 없어서 드러나지 않는다. 전체 compose로 확인한다
+- **`add_header_inherit merge`를 쓴다 (nginx 1.29.3부터, 이미지는 1.30).** `location`에 `add_header`가 하나라도 있으면 원래는 `server`의 것이 모두 무시되는데, 두 `location` 모두 `Cache-Control`을 붙인다. 헤더를 별도 파일에 모아 `location`마다 include하는 방법도 있지만, 새 `location`에서 빠뜨리면 헤더가 조용히 사라진다. `merge`는 자동으로 붙고, 지원하지 않는 버전이면 nginx가 시작하지 못해 바로 드러난다
+- **`always`를 붙였다.** 없으면 404 같은 오류 응답에는 헤더가 빠진다
+- **`'unsafe-inline'`은 어디에도 넣지 않았다.** React의 `style`, Leaflet, Recharts는 JS로 스타일 값을 바꾸는 방식이라 `style-src 'self'`에 걸리지 않는다. 나중에 걸리는 라이브러리를 넣더라도 `script-src`에는 넣지 않는다
+- **HSTS는 넣지 않았다.** `.dev`는 최상위 도메인 전체가 브라우저의 HSTS preload 목록에 있어 이미 https로만 접속한다. 다른 도메인으로 옮기면 다시 정한다
+
+**로컬 전체 compose에서 확인한 것 (2026-12-31).**
+- `/`, `/complexes/x`(SPA fallback), `/assets/*.js`, 없는 `/assets/x.js`(404)에 다섯 헤더가 모두 붙고 `Cache-Control`은 전과 같다
+- Edge로 첫 화면·검색·단지 상세·구별 거래량·처리방침·가입·로그인·관심단지·알림·내 계정을 열어 CSP 위반 0건. 타일은 모두 200이고 Referer에는 도메인만 있었다. 일부러 넣은 인라인 스크립트는 막혔다
