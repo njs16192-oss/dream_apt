@@ -44,7 +44,7 @@ public class SimulatorQueryRepository {
             ORDER BY 1
             """;
 
-    // TODO(재승): 집 하나의 최근 6개월·12개월 중앙값과 건수 (ADR 013 ②)
+    // 집 하나의 최근 6개월·12개월 중앙값과 건수 (ADR 013 ②)
     // 입력: :aptSeq, :areaGroup, :baseDate(기준일, 이날 계약까지),
     //       :after6·:after12(기준일의 6·12개월 전, 이날보다 늦은 계약부터), :provisionalFrom(집계 중인 첫 달의 1일)
     // 출력 (거래가 없어도 항상 한 줄):
@@ -52,7 +52,19 @@ public class SimulatorQueryRepository {
     //   count6, count12           거래 수
     //   provisional_count         계약일이 provisionalFrom 이후(그날 포함)인 거래 수
     private static final String RECENT_PRICES = """
-            """;
+        SELECT ROUND((percentile_cont(0.5) WITHIN GROUP (ORDER BY deal_amount)
+                      FILTER (WHERE deal_date > :after6))::numeric)::int AS median6,
+               count(*) FILTER (WHERE deal_date > :after6) AS count6,
+               ROUND((percentile_cont(0.5) WITHIN GROUP (ORDER BY deal_amount))::numeric)::int AS median12,
+               count(*) AS count12,
+               count(*) FILTER (WHERE deal_date >= :provisionalFrom) AS provisional_count
+        FROM valid_apt_trade
+        WHERE apt_seq = :aptSeq
+          AND area_group = :areaGroup
+          AND NOT is_bulk
+          AND deal_date > :after12
+          AND deal_date <= :baseDate
+        """;
 
     private final NamedParameterJdbcTemplate jdbc;
 
