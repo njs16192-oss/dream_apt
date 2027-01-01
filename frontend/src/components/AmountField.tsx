@@ -3,6 +3,10 @@ import { readAmountInput } from '../lib/amountInput'
 import { formatManwon } from '../lib/format'
 import { FormField } from './FormField'
 
+// 칸은 흰색으로 둔다. 바탕까지 노란색이면 쓸 수 없는 칸처럼 보인다
+const HIGHLIGHT =
+  'rounded-lg bg-amber-50 ring-8 ring-amber-50 [&_input]:border-amber-500 [&_input]:bg-white [&_p]:font-medium [&_p]:text-amber-900'
+
 /** 입력을 멈춘 뒤 주소에 쓰기까지 기다리는 시간 */
 const COMMIT_DELAY_MS = 400
 
@@ -57,7 +61,7 @@ export function AmountField({ label, value, min, emptyHint, highlighted = false,
 
   const amount = input.error === undefined ? input.amount : null
   return (
-    <div ref={rootRef} className={highlighted && text === '' ? 'rounded-lg bg-amber-50 ring-8 ring-amber-50' : undefined}>
+    <div ref={rootRef} className={highlighted && text === '' ? HIGHLIGHT : undefined}>
       <FormField
         label={`${label} (만원)`}
         value={text}

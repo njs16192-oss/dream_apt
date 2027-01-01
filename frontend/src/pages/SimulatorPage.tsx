@@ -52,7 +52,8 @@ export function SimulatorPage() {
   const sharedPath = sharePath(params)
 
   return (
-    <div className="space-y-4">
+    // 좁은 화면에서 안내 문장이 단어 중간에서 꺾이지 않게 한다. 띄어쓰기 없는 긴 단지명은 넘치지 않게 꺾는다
+    <div className="space-y-4 break-keep wrap-break-word">
       <div>
         <h1 className="text-xl font-bold">갈아타기 시뮬레이터</h1>
         <p className="mt-0.5 text-sm text-slate-500">지금 집을 팔고 목표 집으로 옮길 때 드는 돈을 실거래가로 계산해요</p>
