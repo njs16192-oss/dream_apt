@@ -4,8 +4,10 @@ import { useSearchParams } from 'react-router'
 import type { Schemas } from '../api/client'
 import { complexDetailQuery } from '../api/queries'
 import { HomePicker } from '../components/HomePicker'
+import { MoveCostSection } from '../components/MoveCostSection'
+import { ShareButton } from '../components/ShareButton'
 import { pickAreaGroup } from '../lib/complexParams'
-import { homeParam, parseSimulatorParams, withHome, type SimulatorHome } from '../lib/simulatorParams'
+import { homeParam, parseSimulatorParams, sharePath, withHome, type SimulatorHome } from '../lib/simulatorParams'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 /**
@@ -44,7 +46,10 @@ export function SimulatorPage() {
   /** 집을 바꾼다. 뒤로 가면 이전 집으로 돌아오게 push */
   const changeHome = (side: 'from' | 'to') => (home: SimulatorHome) => setParams((prev) => withHome(prev, side, home))
 
-  const sameHome = from !== null && to !== null && from.areaGroup !== null && homeParam(from) === homeParam(to)
+  // 면적까지 확인된 두 집만 비교한다. 고치기 전의 잘못된 면적으로 요청하지 않는다
+  const ready = isConfirmed(from, fromDetail.data) && isConfirmed(to, toDetail.data)
+  const sameHome = ready && homeParam(from!) === homeParam(to!)
+  const sharedPath = sharePath(params)
 
   return (
     <div className="space-y-4">
@@ -61,8 +66,23 @@ export function SimulatorPage() {
           두 집이 같아요. 면적이나 단지를 바꿔 보세요.
         </p>
       )}
+      {ready && !sameHome && (
+        <>
+          <MoveCostSection from={from!} to={to!} />
+          {/* key: 집이나 가격이 바뀌면 "복사했어요"를 지운다. 복사한 링크는 바뀌기 전의 것이다 */}
+          <ShareButton key={sharedPath} path={sharedPath} />
+        </>
+      )}
+      {!ready && (from === null || to === null) && (
+        <p className="text-sm text-slate-500">지금 집과 목표 집을 고르면 필요한 돈을 계산해요.</p>
+      )}
     </div>
   )
+}
+
+/** 단지에 있는 면적까지 정해진 집인가 */
+function isConfirmed(home: SimulatorHome | null, detail: Schemas['ComplexDetail'] | undefined): boolean {
+  return home !== null && !!detail?.areaGroups.some((group) => group.areaGroup === home.areaGroup)
 }
 
 function useHomeDetail(home: SimulatorHome | null) {
