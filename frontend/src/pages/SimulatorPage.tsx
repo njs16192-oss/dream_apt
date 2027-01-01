@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { useSearchParams } from 'react-router'
 import type { Schemas } from '../api/client'
 import { complexDetailQuery } from '../api/queries'
+import { GapTrend } from '../components/GapTrend'
 import { HomePicker } from '../components/HomePicker'
 import { MoveCostSection } from '../components/MoveCostSection'
 import { ShareButton } from '../components/ShareButton'
@@ -70,6 +71,7 @@ export function SimulatorPage() {
       {ready && !sameHome && (
         <>
           <MoveCostSection from={from!} to={to!} />
+          <GapTrend from={from!} to={to!} />
           {/* key: 집이나 가격이 바뀌면 "복사했어요"를 지운다. 복사한 링크는 바뀌기 전의 것이다 */}
           <ShareButton key={sharedPath} path={sharedPath} />
         </>

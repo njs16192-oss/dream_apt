@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { addMonths } from './month'
 import {
   fillQuarters,
+  formatQuarter,
+  formatQuarterShort,
   isProvisionalQuarter,
   quarterOf,
   quarterRange,
+  quarterTicks,
   splitQuarters,
   type GapQuarter,
   type QuarterRow,
@@ -45,6 +49,36 @@ describe('isProvisionalQuarter', () => {
     ['2026-10', '2026-10', true],
   ])('%s 분기, %s부터 집계 중 → %s', (quarter, provisionalFrom, expected) => {
     expect(isProvisionalQuarter(quarter, provisionalFrom)).toBe(expected)
+  })
+})
+
+describe('formatQuarter', () => {
+  it.each([
+    ['2026-01', '2026년 1분기', '26.1분기'],
+    ['2026-10', '2026년 4분기', '26.4분기'],
+  ])('%s → %s, %s', (quarter, long, short) => {
+    expect(formatQuarter(quarter)).toBe(long)
+    expect(formatQuarterShort(quarter)).toBe(short)
+  })
+})
+
+describe('quarterTicks', () => {
+  const quarters = (count: number) => fillQuarters([], '2024-04', addMonths('2024-04', (count - 1) * 3)).map((q) => q.quarter)
+
+  it('4분기까지는 모두 적는다', () => {
+    const { ticks, format } = quarterTicks(quarters(4))
+    expect(ticks.map(format)).toEqual(['24.2분기', '24.3분기', '24.4분기', '25.1분기'])
+  })
+
+  it('8분기까지는 1분기와 3분기만 적는다', () => {
+    const { ticks, format } = quarterTicks(quarters(8))
+    expect(ticks.map(format)).toEqual(['24.3분기', '25.1분기', '25.3분기', '26.1분기'])
+  })
+
+  it('더 길면 해마다 1분기에 연도만 적는다', () => {
+    const { ticks, format } = quarterTicks(quarters(9))
+    expect(ticks).toEqual(['2025-01', '2026-01'])
+    expect(ticks.map(format)).toEqual(['2025', '2026'])
   })
 })
 

@@ -14,6 +14,12 @@ export function formatManwon(amount: number): string {
   return `${number.format(eok)}억 ${number.format(man)}만`
 }
 
+/** 더하고 빼는 금액이나 차이. 양수는 +, 음수는 −(빼기 기호), 0은 부호 없이. 72650 → "+7억 2,650만" */
+export function formatSignedManwon(amount: number): string {
+  const sign = amount > 0 ? '+' : amount < 0 ? '−' : ''
+  return sign + formatManwon(Math.abs(amount))
+}
+
 /**
  * 전용면적(㎡)을 평으로 바꾼다. 1평 = 400/121㎡, 소수 첫째 자리 반올림.
  * 공급면적 기준인 "34평형"과 다르다 (ADR 008 ④).

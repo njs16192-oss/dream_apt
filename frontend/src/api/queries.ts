@@ -113,6 +113,14 @@ export function moveEstimateQuery(from: string, to: string, amounts: MoveAmounts
   })
 }
 
+/** 두 집의 분기별 가격 차이. 전체 기간을 한 번 받아 화면에서 1년/3년/전체로 자른다 (ADR 013 ①) */
+export function priceGapQuery(from: string, to: string) {
+  return queryOptions({
+    queryKey: ['simulator', 'gap', from, to],
+    queryFn: () => api.GET('/api/simulator/gap', { params: { query: { from, to } } }).then(unwrap),
+  })
+}
+
 /** 로그인한 회원 정보. 비로그인이면 null (오류 아님) */
 export const ME_KEY = ['me'] as const
 

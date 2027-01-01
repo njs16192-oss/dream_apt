@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatArea, formatDate, formatDistance, formatManwon, toPyeong } from './format'
+import { formatArea, formatDate, formatDistance, formatManwon, formatSignedManwon, toPyeong } from './format'
 
 describe('formatDistance', () => {
   it.each([
@@ -33,6 +33,16 @@ describe('formatManwon', () => {
     [-41286, '-4억 1,286만'],
   ])('%d만원 → %s', (amount, expected) => {
     expect(formatManwon(amount)).toBe(expected)
+  })
+})
+
+describe('formatSignedManwon', () => {
+  it.each([
+    [72650, '+7억 2,650만'],
+    [-5000, '−5,000만'],
+    [0, '0만'],
+  ])('%d만원 → %s', (amount, expected) => {
+    expect(formatSignedManwon(amount)).toBe(expected)
   })
 })
 

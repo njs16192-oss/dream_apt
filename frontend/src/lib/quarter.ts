@@ -16,6 +16,32 @@ export function isProvisionalQuarter(quarter: Quarter, provisionalFrom: YearMont
   return compareMonths(addMonths(quarter, 2), provisionalFrom) >= 0
 }
 
+/** "2026-07" → "2026년 3분기" */
+export function formatQuarter(quarter: Quarter): string {
+  return `${quarter.slice(0, 4)}년 ${quarterNumber(quarter)}분기`
+}
+
+/** 좁은 자리용. "2026-07" → "26.3분기" */
+export function formatQuarterShort(quarter: Quarter): string {
+  return `${quarter.slice(2, 4)}.${quarterNumber(quarter)}분기`
+}
+
+function quarterNumber(quarter: Quarter): number {
+  return (Number(quarter.slice(5)) + 2) / 3
+}
+
+/** x축 눈금. 4분기 이하면 모두, 8분기 이하면 1·3분기, 더 길면 해마다 1분기에 연도만 */
+export function quarterTicks(quarters: readonly Quarter[]): { ticks: Quarter[]; format: (quarter: Quarter) => string } {
+  if (quarters.length > 8) {
+    return { ticks: quarters.filter((quarter) => quarterNumber(quarter) === 1), format: (quarter) => quarter.slice(0, 4) }
+  }
+  const ticks = quarters.length <= 4 ? [...quarters] : quarters.filter((quarter) => quarterNumber(quarter) % 2 === 1)
+  return { ticks, format: formatQuarterShort }
+}
+
+/** 분기 차트의 기간 선택지: 1년·3년·전체 (ADR 013). 5년은 전체(2020년부터)와 비슷해서 두지 않는다 */
+export const QUARTER_PERIODS = PERIODS.filter((p) => p.value !== '5y')
+
 /**
  * 차트에 그릴 분기 범위. 끝은 기준일이 속한 분기, 1년은 4분기·3년은 12분기다.
  * 전체면 거래가 있는 첫 분기부터. quarters는 API 응답 그대로 오름차순이다.
