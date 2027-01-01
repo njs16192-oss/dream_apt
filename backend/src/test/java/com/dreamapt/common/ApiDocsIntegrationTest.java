@@ -96,6 +96,20 @@ class ApiDocsIntegrationTest {
         }
 
         @Test
+        void null일_수_있는_객체는_객체와_null의_oneOf다() throws Exception {
+            String properties = "$.components.schemas.MoveEstimate.properties";
+            mockMvc.perform(get("/v3/api-docs/public"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath(properties + ".cost.oneOf[0].$ref").value("#/components/schemas/MoveCost"))
+                    .andExpect(jsonPath(properties + ".cost.oneOf[1].type").value("null"))
+                    .andExpect(jsonPath(properties + ".cost.description").value(containsString("null")))
+                    // null이 될 수 없는 객체는 그대로 둔다
+                    .andExpect(jsonPath(properties + ".from.$ref").value("#/components/schemas/EstimateHome"))
+                    // oneOf 안에서만 쓰는 스키마도 문서에 남는다
+                    .andExpect(jsonPath("$.components.schemas.MoveCost").exists());
+        }
+
+        @Test
         void 조회_API_문서에_태그와_단위_일괄_거래_provisional_설명이_있다() throws Exception {
             String complexes = "$.paths['/api/complexes']";
             String schemas = "$.components.schemas";
