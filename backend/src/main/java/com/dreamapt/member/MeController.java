@@ -45,7 +45,7 @@ public class MeController {
         return MeResponse.from(member);
     }
 
-    @Operation(summary = "회원 탈퇴", description = "비밀번호를 다시 확인하고 계정, 관심단지, 알림, 모든 기기의 로그인을 지운다. "
+    @Operation(summary = "회원 탈퇴", description = "비밀번호를 다시 확인하고 계정, 내 집, 관심단지, 알림, 모든 기기의 로그인을 지운다. "
             + "되돌릴 수 없다. 비밀번호가 틀리면 400 (401은 로그인하지 않았을 때만)")
     @ApiResponse(responseCode = "429", description = "비밀번호를 여러 번 틀렸거나 같은 IP에서 요청이 많다. 로그인과 횟수를 함께 센다. "
             + "Retry-After 헤더(초)만큼 기다린다",

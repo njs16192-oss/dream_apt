@@ -16,6 +16,7 @@ function item(overrides: Partial<Schemas['WatchlistItem']> = {}): Schemas['Watch
     name: '헬리오시티',
     sggCd: '11710',
     sggName: '송파구',
+    areaGroup: null,
     lastDealDate: '2026-10-12',
     addedAt: '2026-11-01T10:00:00Z',
     ...overrides,

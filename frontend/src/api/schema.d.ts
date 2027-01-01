@@ -14,7 +14,7 @@ export interface paths {
         get?: never;
         /**
          * 관심단지 추가
-         * @description 이미 있으면 아무것도 바꾸지 않고 204 (여러 번 보내도 결과가 같다). 없는 단지는 404, 50개가 이미 차 있으면 409
+         * @description 목표 면적을 함께 저장할 수 있다. 본문은 없어도 된다. 이미 있는 단지면 면적이 왔을 때만 면적을 바꾸고, 면적이 없으면 저장된 면적을 그대로 둔다. 없는 단지나 유효 거래가 없는 면적은 404, 50개가 이미 차 있으면 409
          */
         put: operations["addToWatchlist"];
         post?: never;
@@ -68,6 +68,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 집 조회
+         * @description 저장하지 않았으면 home이 null
+         */
+        get: operations["myHome"];
+        /**
+         * 내 집 저장
+         * @description 회원당 1개. 이미 있으면 바꾼다. 없는 단지나 유효 거래가 없는 면적은 404
+         */
+        put: operations["saveMyHome"];
+        post?: never;
+        /**
+         * 내 집 삭제
+         * @description 저장한 집이 없어도 204
+         */
+        delete: operations["deleteMyHome"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/withdrawal": {
         parameters: {
             query?: never;
@@ -79,7 +107,7 @@ export interface paths {
         put?: never;
         /**
          * 회원 탈퇴
-         * @description 비밀번호를 다시 확인하고 계정, 관심단지, 알림, 모든 기기의 로그인을 지운다. 되돌릴 수 없다. 비밀번호가 틀리면 400 (401은 로그인하지 않았을 때만)
+         * @description 비밀번호를 다시 확인하고 계정, 내 집, 관심단지, 알림, 모든 기기의 로그인을 지운다. 되돌릴 수 없다. 비밀번호가 틀리면 400 (401은 로그인하지 않았을 때만)
          */
         post: operations["withdraw"];
         delete?: never;
@@ -428,6 +456,27 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        WatchlistRequest: {
+            /**
+             * Format: int32
+             * @description 목표 면적 그룹 (전용면적을 반올림한 ㎡). null이면 이미 저장된 면적을 그대로 둔다
+             * @example 85
+             */
+            areaGroup: number | null;
+        };
+        MemberHomeRequest: {
+            /**
+             * @description 단지 ID
+             * @example 11710-8865
+             */
+            aptSeq: string;
+            /**
+             * Format: int32
+             * @description 면적 그룹 (전용면적을 반올림한 ㎡)
+             * @example 85
+             */
+            areaGroup: number;
+        };
         WithdrawalRequest: {
             /** @example password123 */
             password: string;
@@ -751,6 +800,12 @@ export interface components {
              */
             sggName: string;
             /**
+             * Format: int32
+             * @description 목표 면적 그룹 (전용면적을 반올림한 ㎡). 아직 고르지 않았으면 null
+             * @example 85
+             */
+            areaGroup: number | null;
+            /**
              * Format: date
              * @description 가장 최근 유효 거래의 계약일. 일괄 거래 제외. 거래가 없으면 null
              * @example 2026-10-12
@@ -859,6 +914,40 @@ export interface components {
              * @example 3
              */
             count: number;
+        };
+        /** @description 내 집 */
+        MemberHome: {
+            /**
+             * @description 단지 ID
+             * @example 11710-8865
+             */
+            aptSeq: string;
+            /**
+             * @description 단지명
+             * @example 헬리오시티
+             */
+            name: string;
+            /**
+             * @description 시군구 코드 (5자리)
+             * @example 11710
+             */
+            sggCd: string;
+            /**
+             * @description 시군구 이름
+             * @example 송파구
+             */
+            sggName: string;
+            /**
+             * Format: int32
+             * @description 면적 그룹 (전용면적을 반올림한 ㎡)
+             * @example 85
+             */
+            areaGroup: number;
+        };
+        /** @description 내 집 조회 결과 */
+        MemberHomeResponse: {
+            /** @description 내 집. 저장하지 않았으면 null */
+            home: components["schemas"]["MemberHome"] | null;
         };
         /** @description 단지 검색 결과 */
         ComplexSearchItem: {
@@ -1260,7 +1349,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WatchlistRequest"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
@@ -1317,6 +1410,66 @@ export interface operations {
         };
     };
     markAllRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    myHome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MemberHomeResponse"];
+                };
+            };
+        };
+    };
+    saveMyHome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberHomeRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteMyHome: {
         parameters: {
             query?: never;
             header?: never;

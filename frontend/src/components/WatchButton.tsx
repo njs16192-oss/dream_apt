@@ -14,13 +14,14 @@ const BUTTON_CLASS =
  * - 비로그인: 로그인 화면 링크. 로그인한 뒤 이 단지로 돌아온다
  * - 로그인: 내 관심단지 목록(['me','watchlist'])에 이 단지가 있는지로 상태를 정한다.
  *   목록이 오기 전이나 처리 중에는 누를 수 없다 (상태를 모르는 채로 보내지 않게)
+ * 추가할 때 지금 보고 있는 면적(areaGroup)을 목표 면적으로 함께 저장한다. 거래가 없어 면적을 모르면 null
  * 켜짐/꺼짐은 aria-pressed로 알린다. 이름은 "관심단지"로 두고 바꾸지 않는다 (토글 버튼 이름이 바뀌면 상태를 두 번 읽힌다)
  */
-export function WatchButton({ aptSeq }: { aptSeq: string }) {
+export function WatchButton({ aptSeq, areaGroup }: { aptSeq: string; areaGroup: number | null }) {
   const me = useQuery(meQuery)
   const location = useLocation()
   const watchlist = useQuery({ ...watchlistQuery, enabled: Boolean(me.data) })
-  const add = useAddToWatchlist(aptSeq)
+  const add = useAddToWatchlist(aptSeq, areaGroup)
   const remove = useRemoveFromWatchlist(aptSeq)
 
   if (me.data === undefined) return <span aria-hidden="true" className="inline-block h-8 w-24 shrink-0" />

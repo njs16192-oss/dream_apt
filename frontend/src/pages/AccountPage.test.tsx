@@ -52,7 +52,8 @@ describe('내 계정 화면', () => {
     expect(section.getByText(/되돌릴 수 없습니다/)).toBeInTheDocument()
     expect(section.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       '계정 (이메일, 비밀번호)',
-      '관심단지',
+      '내 집',
+      '관심단지와 목표 면적',
       '알림',
     ])
   })

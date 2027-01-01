@@ -50,7 +50,8 @@ function WithdrawSection() {
       <p className="mt-2 text-sm text-slate-600">탈퇴하면 아래 정보가 모두 지워지고, 되돌릴 수 없습니다.</p>
       <ul className="mt-2 list-disc pl-5 text-sm text-slate-600">
         <li>계정 (이메일, 비밀번호)</li>
-        <li>관심단지</li>
+        <li>내 집</li>
+        <li>관심단지와 목표 면적</li>
         <li>알림</li>
       </ul>
       <form noValidate onSubmit={submit} className="mt-4 space-y-4">

@@ -22,7 +22,7 @@ public class WithdrawalRepository {
             WHERE principal_name = :email
             """;
 
-    // watchlist(V13), notification(V15)은 FK CASCADE로 함께 지워진다
+    // watchlist(V13), notification(V15), member_home(V18)은 FK CASCADE로 함께 지워진다
     private static final String DELETE_MEMBER = """
             DELETE FROM member
             WHERE id = :memberId

@@ -30,6 +30,30 @@ describe('PrivacyPage', () => {
   })
 })
 
+describe('PrivacyPage 내 집·목표 면적', () => {
+  const section = (name: string) => within(screen.getByRole('heading', { level: 2, name }).closest('section')!)
+
+  it('보관하는 정보에 내 집과 목표 면적이 있고, 금액은 보관하지 않는다고 알린다', () => {
+    mockApi({})
+    renderWithProviders(<AppRoutes />, { route: '/privacy' })
+
+    const stored = section('보관하는 정보')
+    expect(stored.getByText('내 집 (단지와 면적)')).toBeInTheDocument()
+    expect(stored.getByText('관심단지와 목표 면적')).toBeInTheDocument()
+    expect(stored.getByText(/현금, 대출, 집 가격은 계산에만 쓰고 보관하지 않습니다/)).toBeInTheDocument()
+  })
+
+  it('바뀐 내용과 이전 시행일이 남아 있고, 가장 최근 변경일이 시행일이다', () => {
+    mockApi({})
+    renderWithProviders(<AppRoutes />, { route: '/privacy' })
+
+    const [latest] = section('바뀔 때').getAllByRole('listitem')
+    expect(latest).toHaveTextContent('내 집·목표 면적 추가 (이전 시행일: 2026년 12월 31일)')
+    const effective = screen.getByText(/^시행일: /).textContent!.replace('시행일: ', '')
+    expect(latest.textContent!.startsWith(`${effective}:`)).toBe(true)
+  })
+})
+
 describe('하단의 처리방침 링크', () => {
   it.each(['/', '/login', '/signup', '/map', '/privacy', '/no/such/page'])(
     '비로그인 %s: 출처 안내와 함께 있다',

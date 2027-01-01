@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,13 +40,15 @@ public class WatchlistController {
     }
 
     @Operation(summary = "관심단지 추가",
-            description = "이미 있으면 아무것도 바꾸지 않고 204 (여러 번 보내도 결과가 같다). "
-                    + "없는 단지는 404, " + WatchlistService.MAX_WATCHLIST + "개가 이미 차 있으면 409")
+            description = "목표 면적을 함께 저장할 수 있다. 본문은 없어도 된다. "
+                    + "이미 있는 단지면 면적이 왔을 때만 면적을 바꾸고, 면적이 없으면 저장된 면적을 그대로 둔다. "
+                    + "없는 단지나 유효 거래가 없는 면적은 404, " + WatchlistService.MAX_WATCHLIST + "개가 이미 차 있으면 409")
     @PutMapping("/{aptSeq}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void addToWatchlist(@AuthenticationPrincipal LoginMember member,
-            @Parameter(description = "단지 ID", example = "11710-8865") @PathVariable String aptSeq) {
-        service.add(member.getId(), aptSeq);
+            @Parameter(description = "단지 ID", example = "11710-8865") @PathVariable String aptSeq,
+            @RequestBody(required = false) WatchlistRequest request) {
+        service.add(member.getId(), aptSeq, request == null ? null : request.areaGroup());
     }
 
     @Operation(summary = "관심단지 해제", description = "목록에 없어도 204")
