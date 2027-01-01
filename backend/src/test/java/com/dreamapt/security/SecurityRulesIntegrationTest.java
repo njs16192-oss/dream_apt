@@ -68,6 +68,7 @@ class SecurityRulesIntegrationTest {
             "GET,    /api/regions,                  pass, pass, pass",
             "GET,    /api/complexes/1/trades,       pass, pass, pass",
             "GET,    /api/simulator/gap,            pass, pass, pass",
+            "GET,    /api/simulator/estimate,       pass, pass, pass",
             // API 문서·health
             "GET,    /v3/api-docs/public,           pass, pass, pass",
             "GET,    /swagger-ui.html,              pass, pass, pass",

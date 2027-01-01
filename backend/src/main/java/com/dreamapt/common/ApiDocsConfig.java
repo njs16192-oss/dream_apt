@@ -3,6 +3,7 @@ package com.dreamapt.common;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -20,6 +21,7 @@ import io.swagger.v3.core.util.Json;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.JsonSchema;
 import io.swagger.v3.oas.models.media.Schema;
 
 /**
@@ -90,6 +92,34 @@ public class ApiDocsConfig {
             }
             removeUnreferencedSchemas(openApi);
         };
+    }
+
+    /**
+     * null일 수 있는 객체 속성을 oneOf [객체, null]로 바꾼다. springdoc은 이런 속성을 type: null과 $ref를 나란히 둔 모양으로
+     * 만드는데, openapi-typescript는 $ref만 읽어서 타입에 null이 빠진다. 숫자·문자열 속성은 그대로 맞게 나온다.
+     */
+    @Bean
+    GlobalOpenApiCustomizer nullableObjectProperties() {
+        return openApi -> {
+            if (openApi.getComponents() == null || openApi.getComponents().getSchemas() == null) {
+                return;
+            }
+            for (Schema<?> schema : openApi.getComponents().getSchemas().values()) {
+                if (schema.getProperties() != null) {
+                    schema.getProperties().replaceAll((name, property) -> nullableRef(property));
+                }
+            }
+        };
+    }
+
+    private static Schema<?> nullableRef(Schema<?> property) {
+        if (property.get$ref() == null || property.getTypes() == null || !property.getTypes().contains("null")) {
+            return property;
+        }
+        Schema<?> nullable = new JsonSchema();
+        nullable.setDescription(property.getDescription());
+        nullable.setOneOf(List.of(new JsonSchema().$ref(property.get$ref()), new JsonSchema().types(Set.of("null"))));
+        return nullable;
     }
 
     /** 남은 경로에서 $ref로 (스키마끼리 이어지는 것까지) 닿지 않는 스키마를 지운다. */

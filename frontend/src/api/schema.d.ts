@@ -168,6 +168,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/simulator/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 예상가와 필요한 돈
+         * @description 두 집의 예상가와, 지금 집을 팔고 목표 집으로 옮길 때 필요한 돈. 저장하지 않는다. 예상가는 최근 6개월 중앙값이고, 3건 미만이면 12개월로 넓힌다. 일괄 거래 제외. 가격을 직접 입력하면 예상가 대신 그 가격으로 계산한다. 한 집이라도 가격이 없으면 cost가 null이다. 400·404 기준은 가격 차이 추이와 같다
+         */
+        get: operations["estimate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/regions": {
         parameters: {
             query?: never;
@@ -515,6 +535,128 @@ export interface components {
             to: components["schemas"]["GapHome"];
             /** @description 분기 오름차순. 두 집 모두 거래가 없는 분기는 없다 */
             quarters: components["schemas"]["GapQuarter"][];
+        };
+        /** @description 비교하는 집과 계산에 쓴 가격 */
+        EstimateHome: {
+            /**
+             * @description 단지 ID
+             * @example 11710-8865
+             */
+            aptSeq: string;
+            /**
+             * @description 단지명
+             * @example 헬리오시티
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description 면적 그룹 (전용면적 정수 반올림, ㎡)
+             * @example 85
+             */
+            areaGroup: number;
+            /** @description 예상가. 가격을 직접 입력해도 준다. 최근 12개월에 거래가 없으면 null */
+            estimate: components["schemas"]["PriceEstimate"] | null;
+            /**
+             * Format: int32
+             * @description 계산에 쓴 가격: 직접 입력한 가격, 없으면 예상가. 단위: 만원. 둘 다 없으면 null
+             * @example 295000
+             */
+            price: number | null;
+        };
+        /** @description 비용과 필요한 돈. 항목마다 만원으로 반올림(HALF_UP)한다 */
+        MoveCost: {
+            /**
+             * Format: int32
+             * @description 취득세. 일시적 2주택을 가정한 일반세율. 단위: 만원.
+             * @example 4500
+             */
+            acquisitionTax: number;
+            /**
+             * Format: int32
+             * @description 지방교육세. 단위: 만원.
+             * @example 450
+             */
+            educationTax: number;
+            /**
+             * Format: int32
+             * @description 농어촌특별세. 면적 그룹 85 이하면 0. 단위: 만원.
+             * @example 0
+             */
+            ruralTax: number;
+            /**
+             * Format: int32
+             * @description 살 때 중개보수 상한. 부가세 별도. 단위: 만원.
+             * @example 1050
+             */
+            buyBrokerage: number;
+            /**
+             * Format: int32
+             * @description 팔 때 중개보수 상한. 부가세 별도. 단위: 만원.
+             * @example 500
+             */
+            sellBrokerage: number;
+            /**
+             * Format: int32
+             * @description 필요한 돈 = 목표 집 가격 − 지금 집 가격 + 남은 대출 + 세금 + 중개보수 − 내 현금 − 새 대출. 단위: 만원. 양수면 부족한 돈, 음수면 남는 돈
+             * @example 61500
+             */
+            requiredAmount: number;
+            /** @description 지금 집 가격이 12억을 넘어 양도세가 생길 수 있다. 금액에는 들어 있지 않다 */
+            capitalGainsTaxNotice: boolean;
+            /** @description 목표 집이 245㎡를 넘어 고급주택 취득세 중과가 붙을 수 있다. 금액에는 들어 있지 않다 */
+            luxuryHomeNotice: boolean;
+            /**
+             * Format: date
+             * @description 세율·요율을 원문과 맞춘 날
+             * @example 2027-01-01
+             */
+            ruleDate: string;
+        };
+        /** @description 두 집의 예상가와 갈아탈 때 필요한 돈 */
+        MoveEstimate: {
+            /**
+             * Format: date
+             * @description 기준일 (서울 날짜)
+             * @example 2026-10-25
+             */
+            baseDate: string;
+            /**
+             * Format: yyyy-MM
+             * @description 이 달부터 집계 중
+             * @example 2026-09
+             */
+            provisionalFrom: string;
+            /** @description 지금 집 */
+            from: components["schemas"]["EstimateHome"];
+            /** @description 목표 집 */
+            to: components["schemas"]["EstimateHome"];
+            /** @description 비용과 필요한 돈. 한 집이라도 가격이 없으면 null */
+            cost: components["schemas"]["MoveCost"] | null;
+        };
+        /** @description 예상가와 근거. 최근 유효 거래의 중앙값. 일괄 거래 제외. */
+        PriceEstimate: {
+            /**
+             * Format: int32
+             * @description 예상가. 단위: 만원.
+             * @example 295000
+             */
+            amount: number;
+            /**
+             * Format: int32
+             * @description 거래를 모은 기간 (개월). 최근 6개월에 3건 미만이면 12
+             * @example 6
+             */
+            months: number;
+            /**
+             * Format: int32
+             * @description 그 기간의 유효 거래 수. 일괄 거래 제외.
+             * @example 9
+             */
+            count: number;
+            /** @description 거래 적음. 최근 6개월에 3건 미만이라 12개월로 넓혔다 */
+            fewTrades: boolean;
+            /** @description 집계 중인 달(provisionalFrom부터)의 거래가 들어 있어 값이 바뀔 수 있다 */
+            provisional: boolean;
         };
         /** @description 시군구 */
         RegionItem: {
@@ -1340,6 +1482,47 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PriceGap"];
+                };
+            };
+        };
+    };
+    estimate: {
+        parameters: {
+            query: {
+                /**
+                 * @description 지금 집 (단지 ID:면적 그룹)
+                 * @example 11710-8865:85
+                 */
+                from: string;
+                /**
+                 * @description 목표 집 (단지 ID:면적 그룹)
+                 * @example 11710-6266:85
+                 */
+                to: string;
+                /** @description 직접 입력한 지금 집 가격. 단위: 만원. 생략하면 예상가 */
+                fromPrice?: number;
+                /** @description 직접 입력한 목표 집 가격. 단위: 만원. 생략하면 예상가 */
+                toPrice?: number;
+                /** @description 지금 집에 남은 대출. 단위: 만원. */
+                fromLoan?: number;
+                /** @description 내 현금. 단위: 만원. */
+                cash?: number;
+                /** @description 새 대출. 단위: 만원. */
+                loan?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MoveEstimate"];
                 };
             };
         };
