@@ -44,6 +44,16 @@ public class SimulatorQueryRepository {
             ORDER BY 1
             """;
 
+    // TODO(재승): 집 하나의 최근 6개월·12개월 중앙값과 건수 (ADR 013 ②)
+    // 입력: :aptSeq, :areaGroup, :baseDate(기준일, 이날 계약까지),
+    //       :after6·:after12(기준일의 6·12개월 전, 이날보다 늦은 계약부터), :provisionalFrom(집계 중인 첫 달의 1일)
+    // 출력 (거래가 없어도 항상 한 줄):
+    //   median6, median12   int   중앙값, 거래가 없으면 null. 반올림은 여기서만 한다 (ADR 007 ④)
+    //   count6, count12           거래 수
+    //   provisional_count         계약일이 provisionalFrom 이후(그날 포함)인 거래 수
+    private static final String RECENT_PRICES = """
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     /** 처음부터 toExclusive 전 계약일까지, 두 집의 분기별 중앙값·건수 */
@@ -62,9 +72,34 @@ public class SimulatorQueryRepository {
                 rs.getInt("to_count")));
     }
 
+    /**
+     * 기준일까지 최근 6개월·12개월의 중앙값과 건수.
+     *
+     * @param provisionalFrom 집계 중인 첫 달의 1일
+     */
+    public RecentPrices findRecentPrices(HomeRef home, LocalDate baseDate, LocalDate provisionalFrom) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("aptSeq", home.aptSeq())
+                .addValue("areaGroup", home.areaGroup())
+                .addValue("baseDate", baseDate)
+                .addValue("after6", baseDate.minusMonths(6))
+                .addValue("after12", baseDate.minusMonths(12))
+                .addValue("provisionalFrom", provisionalFrom);
+        return jdbc.queryForObject(RECENT_PRICES, params, (rs, i) -> new RecentPrices(
+                getInteger(rs, "median6"),
+                rs.getInt("count6"),
+                getInteger(rs, "median12"),
+                rs.getInt("count12"),
+                rs.getInt("provisional_count")));
+    }
+
     private static Integer getInteger(ResultSet rs, String column) throws SQLException {
         int value = rs.getInt(column);
         return rs.wasNull() ? null : value;
+    }
+
+    /** 최근 6개월·12개월의 중앙값(거래가 없으면 null)과 건수. 어느 기간을 쓸지는 서비스에서 정한다 */
+    public record RecentPrices(Integer median6, int count6, Integer median12, int count12, int provisionalCount) {
     }
 
     /** 한 분기의 두 집 중앙값·건수. 차이와 집계 중 여부는 서비스에서 정한다 */
