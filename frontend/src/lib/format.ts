@@ -2,9 +2,11 @@ const number = new Intl.NumberFormat('ko-KR')
 
 /**
  * 만원 단위 금액을 억·만으로 나눠 쓴다. 0인 부분은 생략한다.
- * 245000 → "24억 5,000만", 100000 → "10억", 9999 → "9,999만"
+ * 245000 → "24억 5,000만", 100000 → "10억", 9999 → "9,999만", -5000 → "-5,000만"
  */
 export function formatManwon(amount: number): string {
+  // floor는 음수를 더 작은 쪽으로 내리므로(-0.5 → -1) 부호를 떼고 나눈다
+  if (amount < 0) return `-${formatManwon(-amount)}`
   const eok = Math.floor(amount / 10000)
   const man = amount % 10000
   if (eok === 0) return `${number.format(man)}만`

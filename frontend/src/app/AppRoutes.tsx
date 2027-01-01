@@ -10,6 +10,7 @@ import { NotificationsPage } from '../pages/NotificationsPage'
 import { PrivacyPage } from '../pages/PrivacyPage'
 import { RegionPage } from '../pages/RegionPage'
 import { SignupPage } from '../pages/SignupPage'
+import { SimulatorPage } from '../pages/SimulatorPage'
 import { WatchlistPage } from '../pages/WatchlistPage'
 
 /** 옛 지도 주소. 검색과 한 화면으로 합쳐져서 쿼리(lat·lng·r)를 그대로 들고 첫 화면으로 간다 */
@@ -25,6 +26,7 @@ export function AppRoutes() {
         <Route index element={<ExplorePage />} />
         <Route path="complexes/:aptSeq" element={<ComplexPage />} />
         <Route path="regions/:sggCd" element={<RegionPage />} />
+        <Route path="simulator" element={<SimulatorPage />} />
         <Route path="login" element={<LoginPage />} />
         <Route path="signup" element={<SignupPage />} />
         <Route path="privacy" element={<PrivacyPage />} />

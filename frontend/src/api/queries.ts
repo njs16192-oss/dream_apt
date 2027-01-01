@@ -1,4 +1,5 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query'
+import type { SimulatorState } from '../lib/simulatorParams'
 import { api, unwrap } from './client'
 
 /** 검색 결과 최대 건수. 더 보기가 없어서, 이만큼 오면 검색어를 좁히라고 안내한다. */
@@ -87,6 +88,28 @@ export function regionMonthlyVolumesQuery(sggCd: string, from: string, to: strin
     queryKey: ['regions', sggCd, 'monthly', from, to],
     queryFn: () =>
       api.GET('/api/regions/{sggCd}/monthly', { params: { path: { sggCd }, query: { from, to } } }).then(unwrap),
+  })
+}
+
+/** 시뮬레이터에 입력한 금액 (만원). null은 입력하지 않음 */
+export type MoveAmounts = Omit<SimulatorState, 'from' | 'to'>
+
+/**
+ * 두 집의 예상가와 필요한 돈. from·to는 "{aptSeq}:{면적}".
+ * 보낸 금액을 결과와 함께 담는다: 금액을 고쳐 다시 계산하는 동안에도 화면의 항목과 총액이 같은 계산의 것이 되게
+ */
+export function moveEstimateQuery(from: string, to: string, amounts: MoveAmounts) {
+  const queryKey = ['simulator', 'estimate', from, to, amounts] as const
+  return queryOptions({
+    queryKey,
+    queryFn: async () => {
+      const entered = Object.fromEntries(Object.entries(amounts).filter(([, value]) => value !== null))
+      const result = await api.GET('/api/simulator/estimate', { params: { query: { from, to, ...entered } } })
+      return { estimate: unwrap(result), amounts }
+    },
+    // 금액만 바꿨으면 이전 결과를 흐리게 남긴다. 집이 바뀌면 남기지 않는다: 다른 집의 금액이 보이면 헷갈린다
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === from && previousQuery.queryKey[3] === to ? previous : undefined,
   })
 }
 

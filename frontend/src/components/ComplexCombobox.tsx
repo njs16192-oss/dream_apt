@@ -11,6 +11,9 @@ type Props = {
   /** 구로 좁혀 찾는 중이면 그 구 이름. 결과가 없을 때 알려 준다 */
   regionName?: string
   onSelect: (item: Item) => void
+  /** 화면 읽기 프로그램이 읽는 이름. 한 화면에 검색창이 둘이면 서로 다르게 준다 */
+  label?: string
+  placeholder?: string
 }
 
 const NO_ITEMS: readonly Item[] = []
@@ -19,8 +22,15 @@ const NO_ITEMS: readonly Item[] = []
  * 단지 검색창 + 바로 밑에 펼쳐지는 결과 목록 (WAI-ARIA combobox 패턴).
  * 포커스는 늘 입력창에 있고, ↑↓로 고른 줄은 aria-activedescendant로 알린다.
  */
-export function ComplexCombobox({ search, regionName, onSelect }: Props) {
+export function ComplexCombobox({
+  search,
+  regionName,
+  onSelect,
+  label = '단지명 또는 동',
+  placeholder = '단지명 또는 동을 입력하세요 (예: 헬리오시티 또는 가락동)',
+}: Props) {
   const { input, query, expanded, stale, change, reopen, close } = search
+  const inputId = useId()
   const listId = useId()
   const rootRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -91,13 +101,13 @@ export function ComplexCombobox({ search, regionName, onSelect }: Props) {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close()
       }}
     >
-      <label htmlFor="search-q" className="sr-only">
-        단지명 또는 동
+      <label htmlFor={inputId} className="sr-only">
+        {label}
       </label>
       {/* type="search"는 Esc를 누르면 글자까지 지우는 브라우저가 있어 text로 둔다 */}
       <input
         ref={inputRef}
-        id="search-q"
+        id={inputId}
         type="text"
         role="combobox"
         aria-expanded={showList}
@@ -112,7 +122,7 @@ export function ComplexCombobox({ search, regionName, onSelect }: Props) {
         onClick={reopen}
         onKeyDown={handleKeyDown}
         maxLength={50}
-        placeholder="단지명 또는 동을 입력하세요 (예: 헬리오시티 또는 가락동)"
+        placeholder={placeholder}
         autoComplete="off"
         enterKeyHint="search"
         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-ellipsis outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
