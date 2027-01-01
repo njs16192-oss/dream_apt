@@ -54,7 +54,7 @@ export function GapTrend({ from, to }: { from: SimulatorHome; to: SimulatorHome 
           </figure>
         </div>
         <p className="text-xs text-slate-500">
-          흐린 막대와 점선은 집계 중이에요. 신고가 더 들어와 값이 바뀔 수 있어요. 거래가 없는 분기는 비워 둬요.
+          흐린 막대와 점선은 집계 중이에요. 신고가 더 들어와 값이 바뀔 수 있어요. 한 집이라도 거래가 없는 분기는 차이를 비워 둬요.
         </p>
         <GapTable rows={rows} />
       </>
