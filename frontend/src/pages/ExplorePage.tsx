@@ -1,19 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
-import { lazy, Suspense, useCallback, useMemo } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import type { Schemas } from '../api/client'
-import { complexSearchQuery, nearbyComplexesQuery, regionsQuery } from '../api/queries'
+import { nearbyComplexesQuery, regionsQuery } from '../api/queries'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import type { MapItem } from '../components/MapView'
 import { NearbyList } from '../components/NearbyList'
 import { RadiusSelector } from '../components/RadiusSelector'
 import { SearchBox } from '../components/SearchBox'
-import { SearchResultList } from '../components/SearchResultList'
+import { DISTRICT_CENTERS } from '../lib/districtCenters'
 import { parseExploreParams } from '../lib/exploreParams'
 import { formatDistance } from '../lib/format'
-import { isInServiceArea, mapSearchParams, parseMapParams, type MapState } from '../lib/mapParams'
+import { isInServiceArea, mapSearchParams, type MapState } from '../lib/mapParams'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
-import { useSearchInput } from '../lib/useSearchInput'
+import { useComplexSearch } from '../lib/useComplexSearch'
 
 // Leaflet(+CSS)은 따로 나눠 불러온다. 검색창과 목록은 지도를 기다리지 않고 먼저 뜬다
 const MapView = lazy(() => import('../components/MapView').then((module) => ({ default: module.MapView })))
@@ -21,78 +21,78 @@ const MapView = lazy(() => import('../components/MapView').then((module) => ({ d
 const NO_ITEMS: readonly MapItem[] = []
 
 /**
- * 첫 화면: 검색창 + 지도 + 목록 (ADR 010 ⑦).
- * 모드는 URL이 정한다 (parseExploreParams): 검색어가 있으면 검색 결과, 없으면 중심에서 반경 안의 단지.
- * 검색 모드에서도 lat·lng·r는 URL에 남겨 두어, 검색어를 지우면 보던 곳으로 돌아간다.
- * 주소가 없거나 잘못되면 기본값(서울시청, 1km)으로 그리고 주소는 고치지 않는다. "/"가 처음 온 화면이라는 표시라서다
+ * 첫 화면: 검색창 + 지도 + 주변 단지 목록 (ADR 010 ⑦).
+ * 지도와 목록은 늘 중심에서 반경 안의 단지다. 중심·반경은 URL이 정한다 (parseExploreParams).
+ * 검색은 검색창 밑 자동완성 목록이 맡고, 단지를 골라야 중심이 그 단지로 바뀐다.
+ * 주소에 중심이 없거나 잘못되면 구 중심이나 서울시청으로 그리고 주소는 고치지 않는다
  */
 export function ExplorePage() {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
-  const explore = parseExploreParams(params)
-  const isSearch = explore.mode === 'search'
-  const term = isSearch ? explore.term : ''
-  // 검색 모드에서도 읽는다. "주변 보기"를 누르면 보던 반경을 이어서 쓴다
-  const { lat, lng, radius } = parseMapParams(params)
-  const sggCd = params.get('sggCd') || null
-  const title = isSearch ? '단지 검색' : '주변 단지'
-  useDocumentTitle(title)
+  const { q, sggCd, lat, lng, radius, hasCenter } = parseExploreParams(params)
+  useDocumentTitle('주변 단지')
 
-  const { input, changeInput, discardInput } = useSearchInput(params.get('q') ?? '', setParams)
+  const search = useComplexSearch(q, sggCd)
   const regions = useQuery(regionsQuery)
   const selectedRegion = regions.data?.find((region) => region.sggCd === sggCd)
 
-  // 보이는 모드의 것만 요청한다
-  const search = useQuery({ ...complexSearchQuery(term, sggCd), enabled: isSearch })
-  const nearby = useQuery({ ...nearbyComplexesQuery(lat, lng, radius), enabled: !isSearch })
-
-  const searchItems = search.data
+  const nearby = useQuery(nearbyComplexesQuery(lat, lng, radius))
   const nearbyItems = nearby.data?.items
-  // 배열이 바뀌면 지도가 보기를 다시 맞추므로, 글자를 치는 동안 새로 만들지 않는다
-  const mapItems = useMemo(
-    () => (isSearch ? searchItems?.flatMap(toSearchMarker) : nearbyItems?.map(toNearbyMarker)) ?? NO_ITEMS,
-    [isSearch, searchItems, nearbyItems],
-  )
+  // 배열이 바뀌면 지도가 마커를 다시 그리므로, 글자를 치는 동안 새로 만들지 않는다
+  const mapItems = useMemo(() => nearbyItems?.map(toMarker) ?? NO_ITEMS, [nearbyItems])
 
+  /** 중심·반경을 주소에 쓴다. clearQuery면 주소에 남은 옛 검색어(q)도 지운다 */
   const writeArea = useCallback(
-    (next: MapState, options: { replace: boolean }) =>
-      setParams((prev) => {
-        const updated = new URLSearchParams(prev)
-        updated.delete('q')
-        for (const [key, value] of mapSearchParams(next)) updated.set(key, value)
-        return updated
-      }, options),
+    (next: MapState, { replace, clearQuery }: { replace: boolean; clearQuery: boolean }) =>
+      setParams(
+        (prev) => {
+          const updated = new URLSearchParams(prev)
+          if (clearQuery) updated.delete('q')
+          for (const [key, value] of mapSearchParams(next)) updated.set(key, value)
+          return updated
+        },
+        { replace },
+      ),
     [setParams],
   )
 
-  /**
-   * 그 위치의 주변 단지를 보여준다. 주변 모드 안에서 옮기는 것은 보기 설정이라 replace,
-   * 검색 모드에서 넘어가는 것은 push다: 뒤로 가면 검색 결과로 돌아온다
-   */
-  const showNearby = useCallback(
+  const resetSearch = search.reset
+  /** 지도를 눌러 중심을 옮긴다. 보기 설정이라 replace */
+  const moveCenter = useCallback(
     (nextLat: number, nextLng: number) => {
       // 멀리 축소한 뒤 한국 밖(바다 등)을 누르면 무시한다. URL에 쓰면 기본 중심(서울시청)으로 보정돼 엉뚱한 곳으로 튄다
       if (!isInServiceArea(nextLat, nextLng)) return
-      discardInput()
-      writeArea({ lat: nextLat, lng: nextLng, radius }, { replace: !isSearch })
+      resetSearch()
+      writeArea({ lat: nextLat, lng: nextLng, radius }, { replace: true, clearQuery: true })
     },
-    [discardInput, writeArea, radius, isSearch],
+    [resetSearch, writeArea, radius],
   )
 
-  const showNearbyFromList = (nextLat: number, nextLng: number) => {
-    showNearby(nextLat, nextLng)
-    // 목록 아래쪽에서 누르면 지도가 화면 밖이다
-    window.scrollTo(0, 0)
+  /** 자동완성 목록에서 고른 단지. 뒤로 가면 보던 지도로 돌아오게 push. 좌표가 없으면(지오코딩 실패) 상세로 간다 */
+  function selectComplex(item: Schemas['ComplexSearchItem']) {
+    search.reset()
+    if (item.lat === null || item.lng === null) select(item.aptSeq)
+    else writeArea({ lat: item.lat, lng: item.lng, radius }, { replace: false, clearQuery: true })
   }
+
+  // 목록이 열린 채 지도를 누른 것은 목록을 닫으려는 것이다. 그 클릭은 지도에 넘기지 않는다.
+  // 클릭이 올 때는 이미 닫혀 있으므로 누르는 순간(pointerdown)에 기억해 둔다
+  const closingPress = useRef(false)
 
   const select = useCallback((aptSeq: string) => navigate(`/complexes/${encodeURIComponent(aptSeq)}`), [navigate])
 
+  /**
+   * 구를 고르면 검색 범위를 좁히고 지도도 그 구 중심으로 옮긴다. 전체 구로 돌리면 지도는 보던 곳에 둔다.
+   * 주소에 중심이 없었으면(/?sggCd=11500) 구 중심을 보던 것이라, sggCd만 지우면 서울시청으로 튄다. 그때는 보던 중심을 적는다
+   */
   function changeRegion(value: string) {
+    const center = value ? DISTRICT_CENTERS.get(value) : hasCenter ? undefined : { lat, lng }
     setParams(
       (prev) => {
         const updated = new URLSearchParams(prev)
         if (value) updated.set('sggCd', value)
         else updated.delete('sggCd')
+        if (center) for (const [key, param] of mapSearchParams({ ...center, radius })) updated.set(key, param)
         return updated
       },
       { replace: true },
@@ -101,7 +101,7 @@ export function ExplorePage() {
 
   return (
     <div className="space-y-4">
-      <SearchBox input={input} onInputChange={changeInput} sggCd={sggCd} onRegionChange={changeRegion} />
+      <SearchBox search={search} onSelect={selectComplex} sggCd={sggCd} onRegionChange={changeRegion} />
 
       {selectedRegion && (
         <Link
@@ -112,20 +112,29 @@ export function ExplorePage() {
         </Link>
       )}
 
-      {/* min-h: 모드가 바뀌어 반경 버튼이 없어져도 지도가 위아래로 움직이지 않게 */}
-      <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-bold">{title}</h1>
-        {!isSearch && (
-          <RadiusSelector
-            value={radius}
-            onChange={(next) => writeArea({ lat, lng, radius: next }, { replace: true })}
-          />
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold">주변 단지</h1>
+          <p className="mt-0.5 text-sm text-slate-500">지도를 클릭하면 그 위치를 중심으로 주변 단지를 찾아요</p>
+        </div>
+        <RadiusSelector
+          value={radius}
+          onChange={(next) => writeArea({ lat, lng, radius: next }, { replace: true, clearQuery: false })}
+        />
       </div>
 
       {/* Leaflet은 pane·컨트롤에 z-index(400–1000)를 쓴다. isolate로 가둬 헤더 위로 올라오지 않게 한다.
           높이는 여기서 정한다. 지도를 불러오는 동안에도 같은 자리를 차지한다 */}
-      <div className="isolate h-72 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-[420px]">
+      <div
+        className="isolate h-72 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-[420px]"
+        onPointerDownCapture={() => {
+          closingPress.current = search.expanded
+        }}
+        onClickCapture={(event) => {
+          if (closingPress.current) event.stopPropagation()
+          closingPress.current = false
+        }}
+      >
         {/* 배포 직후 옛 화면이 없어진 지도 파일을 찾으면 불러오기가 실패한다. 그래도 검색은 쓸 수 있게 한다 */}
         <ErrorBoundary
           fallback={
@@ -136,48 +145,19 @@ export function ExplorePage() {
         >
           <Suspense fallback={null}>
             <MapView
-              area={isSearch ? undefined : { center: { lat, lng }, radius }}
+              area={{ center: { lat, lng }, radius }}
               items={mapItems}
-              onCenterChange={showNearby}
+              onCenterChange={moveCenter}
               onSelect={select}
             />
           </Suspense>
         </ErrorBoundary>
       </div>
-      <p className="text-xs text-slate-500">
-        {isSearch ? '지도를 누르면 그 위치 주변의 단지를 찾아요.' : '지도를 누르면 그 위치를 중심으로 다시 찾아요.'} 위치는 단지
-        주출입구 기준이에요.
-      </p>
-
-      {explore.mode === 'search' ? (
-        <SearchResultList
-          query={search}
-          term={explore.term}
-          regionName={selectedRegion?.sggName}
-          onShowNearby={showNearbyFromList}
-        />
-      ) : (
-        <>
-          {!explore.hasCenter && (
-            <p className="text-sm font-medium text-slate-700">
-              {selectedRegion
-                ? `${selectedRegion.sggName}에서 찾을 단지 이름이나 동을 입력하세요`
-                : '단지 이름이나 동으로 검색하세요'}
-            </p>
-          )}
-          <NearbyList query={nearby} radius={radius} />
-        </>
-      )}
+      <NearbyList query={nearby} radius={radius} />
     </div>
   )
 }
 
-/** 좌표가 없는 단지(지오코딩 실패)는 목록에만 나온다 */
-function toSearchMarker({ aptSeq, name, lat, lng, sggName, umdName }: Schemas['ComplexSearchItem']): MapItem[] {
-  if (lat === null || lng === null) return []
-  return [{ aptSeq, name, lat, lng, tooltip: `${name} · ${[sggName, umdName].filter(Boolean).join(' ')}` }]
-}
-
-function toNearbyMarker({ aptSeq, name, lat, lng, distanceM }: Schemas['NearbyComplex']): MapItem {
+function toMarker({ aptSeq, name, lat, lng, distanceM }: Schemas['NearbyComplex']): MapItem {
   return { aptSeq, name, lat, lng, tooltip: `${name} · ${formatDistance(distanceM)}` }
 }

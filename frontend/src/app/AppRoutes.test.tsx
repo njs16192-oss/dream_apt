@@ -12,7 +12,7 @@ describe('AppRoutes', () => {
     renderWithProviders(<AppRoutes />, { route: '/' })
 
     expect(screen.getByRole('heading', { name: '주변 단지' })).toBeInTheDocument()
-    expect(screen.getByRole('searchbox', { name: '단지명 또는 동' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '단지명 또는 동' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Dream APT' })).toHaveAttribute('href', '/')
     expect(screen.queryByRole('link', { name: '지도' })).not.toBeInTheDocument()
     expect(screen.getByText(/출처: 국토교통부/)).toBeInTheDocument()

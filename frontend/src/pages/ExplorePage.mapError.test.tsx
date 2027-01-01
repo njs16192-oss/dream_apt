@@ -39,5 +39,5 @@ it('지도를 못 불러와도 안내만 바뀌고 검색은 된다', async () =
 
   expect(await screen.findByText('지도를 불러오지 못했어요. 새로고침해 보세요.')).toBeInTheDocument()
   expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
-  expect(screen.getByRole('searchbox', { name: '단지명 또는 동' })).toHaveValue('헬리오')
+  expect(screen.getByRole('combobox', { name: '단지명 또는 동' })).toHaveValue('헬리오')
 })

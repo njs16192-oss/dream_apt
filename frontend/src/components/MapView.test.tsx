@@ -52,69 +52,15 @@ describe('MapView', () => {
     await nextFrames()
   })
 
-  describe('반경 없이 마커만', () => {
-    const TWO = [item('1', 37.49, 127.1), item('2', 37.51, 127.12)]
+  it('마커만 바뀌면 보기를 다시 맞추지 않고, 중심·반경이 바뀌면 맞춘다 (사용자가 옮긴 지도를 되돌리지 않게)', async () => {
+    const fitBounds = vi.spyOn(L.Map.prototype, 'fitBounds')
+    const area = { center: { lat: 37.5, lng: 127.1 }, radius: 1000 }
+    const { rerender } = render(<MapView area={area} items={[item('1')]} {...props} />)
+    rerender(<MapView area={{ ...area }} items={[item('1'), item('2')]} {...props} />)
+    expect(fitBounds).toHaveBeenCalledTimes(1)
 
-    it('원 없이 마커가 다 보이게 맞추고, 너무 가까이 확대하지 않는다', async () => {
-      const circle = vi.spyOn(L, 'circle')
-      const fitBounds = vi.spyOn(L.Map.prototype, 'fitBounds')
-      render(<MapView items={TWO} {...props} />)
-
-      expect(circle).not.toHaveBeenCalled()
-      expect(fitBounds).toHaveBeenCalledTimes(1)
-      const [bounds, options] = fitBounds.mock.calls[0]
-      expect((bounds as L.LatLngBounds).toBBoxString()).toBe('127.1,37.49,127.12,37.51')
-      expect(options).toMatchObject({ maxZoom: 16 })
-      await nextFrames()
-    })
-
-    it('마커가 하나면 그 단지로 확대한다', async () => {
-      const setView = vi.spyOn(L.Map.prototype, 'setView')
-      render(<MapView items={[TWO[0]]} {...props} />)
-
-      expect(setView.mock.calls).toEqual([[[37.49, 127.1], 16]])
-      await nextFrames()
-    })
-
-    it('처음부터 0개면 서울 전체를 보고, 보다가 0개가 되면 보던 곳을 그대로 둔다', async () => {
-      const setView = vi.spyOn(L.Map.prototype, 'setView')
-      const { rerender } = render(<MapView items={[]} {...props} />)
-      expect(setView.mock.calls).toEqual([[[37.5665, 126.978], 11]])
-
-      rerender(<MapView items={[TWO[0]]} {...props} />)
-      setView.mockClear()
-      rerender(<MapView items={[]} {...props} />)
-      expect(setView).not.toHaveBeenCalled()
-      await nextFrames()
-    })
-
-    it('같은 배열로 다시 그리면 보기를 다시 맞추지 않는다 (사용자가 옮긴 지도를 되돌리지 않게)', async () => {
-      const fitBounds = vi.spyOn(L.Map.prototype, 'fitBounds')
-      const { rerender } = render(<MapView items={TWO} {...props} />)
-      rerender(<MapView items={TWO} {...props} />)
-
-      expect(fitBounds).toHaveBeenCalledTimes(1)
-      await nextFrames()
-    })
-
-    it('반경이 있다가 없어지면 원을 지우고 마커에 맞추고, 다시 생기면 반경에 맞춘다', async () => {
-      const area = { center: { lat: 37.5, lng: 127.1 }, radius: 1000 }
-      const removed = vi.spyOn(L.LayerGroup.prototype, 'clearLayers')
-      const circle = vi.spyOn(L, 'circle')
-      const fitBounds = vi.spyOn(L.Map.prototype, 'fitBounds')
-      const { rerender } = render(<MapView area={area} items={TWO} {...props} />)
-      expect(fitBounds).toHaveBeenCalledTimes(1)
-      removed.mockClear()
-
-      rerender(<MapView items={TWO} {...props} />)
-      expect(removed).toHaveBeenCalledTimes(2) // 반경 층, 마커 층
-      expect(circle).toHaveBeenCalledTimes(1)
-      expect((fitBounds.mock.calls[1][0] as L.LatLngBounds).toBBoxString()).toBe('127.1,37.49,127.12,37.51')
-
-      rerender(<MapView area={area} items={TWO} {...props} />)
-      expect(circle).toHaveBeenCalledTimes(2)
-      expect(fitBounds).toHaveBeenCalledTimes(3)
-      await nextFrames()
-    })
+    rerender(<MapView area={{ ...area, radius: 2000 }} items={[item('1'), item('2')]} {...props} />)
+    expect(fitBounds).toHaveBeenCalledTimes(2)
+    await nextFrames()
   })
 })

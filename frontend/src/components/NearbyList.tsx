@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import type { Schemas } from '../api/client'
 import { NEARBY_LIMIT } from '../api/queries'
 import { formatDistance } from '../lib/format'
+import { ComplexRow } from './ComplexRow'
 import { EmptyState } from './EmptyState'
 import { ErrorState } from './ErrorState'
 import { Loading } from './Loading'
@@ -22,10 +23,13 @@ export function NearbyList({ query, radius }: { query: UseQueryResult<Schemas['N
   }
   return (
     <section aria-label="주변 단지 목록" className={query.isPlaceholderData ? 'opacity-50 transition-opacity' : undefined}>
-      <p className="mb-2 text-sm text-slate-600">
+      <p className="text-sm text-slate-600">
         반경 {formatDistance(radius)} 안 {totalCount.toLocaleString('ko-KR')}개
         {totalCount > items.length &&
           ` 중 가까운 ${items.length.toLocaleString('ko-KR')}개만 보여요 (최대 ${NEARBY_LIMIT}개)`}
+      </p>
+      <p className="mt-0.5 mb-2 text-xs text-slate-500">
+        최근 12개월 거래 수는 일괄 거래(같은 단지·같은 날 10건 이상)를 뺀 수예요.
       </p>
       <ul className="space-y-2">
         {items.map((item) => (
@@ -39,23 +43,12 @@ export function NearbyList({ query, radius }: { query: UseQueryResult<Schemas['N
 }
 
 function NearbyItem({ item }: { item: Schemas['NearbyComplex'] }) {
-  const location = [item.sggName, item.umdName].filter(Boolean).join(' ')
   return (
     <Link
       to={`/complexes/${encodeURIComponent(item.aptSeq)}`}
-      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-slate-400"
+      className="flex rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-slate-400"
     >
-      <div className="min-w-0">
-        <p className="truncate font-semibold text-slate-900">{item.name}</p>
-        <p className="mt-0.5 text-sm text-slate-500">
-          {formatDistance(item.distanceM)} · {location}
-          {item.buildYear !== null && ` · ${item.buildYear}년 준공`}
-        </p>
-      </div>
-      <div className="shrink-0 text-right">
-        <p className="text-xs text-slate-500">최근 12개월</p>
-        <p className="text-sm font-medium text-slate-800">{item.recentTradeCount.toLocaleString('ko-KR')}건</p>
-      </div>
+      <ComplexRow item={item} distanceM={item.distanceM} />
     </Link>
   )
 }
