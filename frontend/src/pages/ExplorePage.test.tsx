@@ -13,12 +13,13 @@ const map = vi.hoisted(() => ({ props: null as null | Record<string, unknown> })
 vi.mock('../components/MapView', () => ({
   MapView: (props: Record<string, unknown>) => {
     map.props = props
-    return <div data-testid="map" />
+    // 실제로 누르는 것(pointerdown → click)이 중요한 테스트는 이 칸을 누른다
+    return <div data-testid="map" onClick={() => mapProps().onCenterChange(37.52, 127.02)} />
   },
 }))
 const mapProps = () =>
   map.props as {
-    area?: { center: { lat: number; lng: number }; radius: number }
+    area: { center: { lat: number; lng: number }; radius: number }
     items: MapItem[]
     onCenterChange: (lat: number, lng: number) => void
     onSelect: (aptSeq: string) => void
@@ -89,103 +90,335 @@ function setup(results: Record<string, Schemas['ComplexSearchItem'][]> = {}, com
 }
 
 const SEARCH = '/api/complexes'
-const searchBox = () => screen.getByRole('searchbox', { name: '단지명 또는 동' })
+const searchBox = () => screen.getByRole('combobox', { name: '단지명 또는 동' })
 const regionSelect = () => screen.getByRole('combobox', { name: '구' })
 /** 현재 URL의 검색 파라미터 (디코딩된 값으로 비교하려고) */
 const urlParams = () => new URLSearchParams(screen.getByTestId('location').textContent!.split('?')[1] ?? '')
+const listbox = () => screen.queryByRole('listbox', { name: '검색 결과' })
+const options = () => screen.findAllByRole('option', { name: /최근 12개월/ })
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const location = () => screen.getByTestId('location').textContent
 const radiusButton = (name: string) => within(screen.getByRole('group', { name: '반경' })).getByRole('button', { name })
 
-describe('ExplorePage 검색', () => {
-  it('입력 전에는 주변 단지를 보여주고 검색 요청을 하지 않는다', async () => {
-    const server = setup()
-    renderWithProviders(<ExplorePage />)
+describe('ExplorePage 자동완성', () => {
+  const NO_COORD = complex({ aptSeq: '11710-9', name: '좌표 없는 단지', umdName: null, buildYear: null, lat: null, lng: null })
+  const TWO = [complex(), complex({ aptSeq: '11710-3', name: '헬리오 2차', lat: 37.51, lng: 127.11 })]
+  const VIEW = '/?sggCd=11710&lat=37.51&lng=127.01&r=2000'
 
+  it.each(['롯', 'ㄹ', '롯ㄷ', ' 롯 '])('2글자가 안 되면(%s) 요청하지 않고 목록도 띄우지 않는다', async (text) => {
+    const server = setup()
+    renderPage(['/'])
+
+    await userEvent.type(searchBox(), text)
     await wait(400)
+
     expect(server.to(SEARCH)).toHaveLength(0)
+    expect(listbox()).not.toBeInTheDocument()
+    expect(screen.queryByText('검색 결과가 없어요')).not.toBeInTheDocument()
+    expect(searchBox()).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('여러 글자를 이어 쳐도 debounce가 끝난 뒤 한 번만 요청한다', async () => {
-    const server = setup({ 헬리오: [complex()] })
-    renderWithProviders(<ExplorePage />)
+  it('이어 쳐도 멈춘 뒤 한 번만 요청하고, 고르기 전에는 주소와 지도가 그대로다', async () => {
+    const server = setup({ 헬리오: TWO })
+    renderPage([VIEW])
+    await screen.findByText('반경 안에 단지가 없어요')
+    const { area, items } = mapProps()
 
     await userEvent.type(searchBox(), '헬리오')
 
-    expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
+    expect(await options()).toHaveLength(2)
+    expect(searchBox()).toHaveAttribute('aria-expanded', 'true')
+    expect(searchBox()).toHaveAttribute('aria-controls', listbox()!.id)
     expect(server.to(SEARCH)).toHaveLength(1)
-    expect(server.to(SEARCH)[0].searchParams.get('q')).toBe('헬리오')
-    expect(server.to(SEARCH)[0].searchParams.get('limit')).toBe('20')
-    expect(urlParams().get('q')).toBe('헬리오')
+    expect(Object.fromEntries(server.to(SEARCH)[0].searchParams)).toEqual({ q: '헬리오', sggCd: '11710', limit: '20' })
+    expect(location()).toBe(VIEW)
+    expect(mapProps().area).toEqual(area)
+    expect(mapProps().items).toBe(items)
+    expect(server.to(NEARBY)).toHaveLength(1)
   })
 
-  it('결과 카드에 구·동·준공연도·최근 12개월 거래 수와 상세 링크를 보여준다', async () => {
-    setup({ 헬리오: [complex(), complex({ aptSeq: '11710-9', name: '헬리오 2차', umdName: null, buildYear: null, recentTradeCount: 0 })] })
-    renderWithProviders(<ExplorePage />, { route: '/?q=헬리오' })
+  it('한 줄에 구·동·준공 연도·최근 12개월 거래 수를 보여준다', async () => {
+    setup({ 헬리오: [complex(), NO_COORD] })
+    renderPage(['/?q=헬리오'])
 
-    const first = (await screen.findByText('헬리오시티')).closest('a')!
-    expect(first).toHaveAttribute('href', '/complexes/11710-2884')
+    const [first, second] = await options()
     expect(within(first).getByText('송파구 가락동 · 2018년 준공')).toBeInTheDocument()
     expect(within(first).getByText('412건')).toBeInTheDocument()
-
-    const second = screen.getByText('헬리오 2차').closest('a')!
     expect(within(second).getByText('송파구')).toBeInTheDocument()
-    expect(within(second).queryByText(/준공/)).not.toBeInTheDocument()
   })
 
-  it('자모만 입력한 상태(한글 조합 중)로 멈추면 요청하지 않는다', async () => {
-    const server = setup()
-    renderWithProviders(<ExplorePage />)
+  it('끝 글자를 조합하는 중에 멈추면 자모를 뗀 검색어의 결과를 그대로 쓴다', async () => {
+    const server = setup({ 롯데: [complex({ name: '롯데캐슬' })] })
+    renderPage(['/'])
 
-    await userEvent.type(searchBox(), 'ㄹ')
-    await wait(400)
-
-    expect(server.to(SEARCH)).toHaveLength(0)
-    expect(screen.queryByText(/검색 결과가 없어요/)).not.toBeInTheDocument()
-  })
-
-  it('끝 글자를 조합하는 중에 멈추면 자모를 뗀 검색어로 요청하고, 같은 캐시를 쓴다', async () => {
-    const server = setup({ 롯: [complex({ name: '롯데캐슬' })] })
-    renderWithProviders(<ExplorePage />)
-
-    await userEvent.type(searchBox(), '롯')
+    await userEvent.type(searchBox(), '롯데')
     expect(await screen.findByText('롯데캐슬')).toBeInTheDocument()
-    await userEvent.type(searchBox(), 'ㄷ')
+    await userEvent.type(searchBox(), 'ㅋ')
     await wait(400)
 
-    expect(server.to(SEARCH).map((url) => url.searchParams.get('q'))).toEqual(['롯'])
+    expect(server.to(SEARCH).map((url) => url.searchParams.get('q'))).toEqual(['롯데'])
     expect(screen.getByText('롯데캐슬')).toBeInTheDocument()
-    expect(screen.queryByText(/검색 결과가 없어요/)).not.toBeInTheDocument()
   })
 
-  it('URL로 들어오면 입력값과 구 선택을 복원하고 바로 검색한다', async () => {
+  it('단지를 고르면 그 단지 중심으로 옮기고(push) 목록을 닫는다. 반경과 구는 그대로다', async () => {
+    setup({ 헬리오: TWO })
+    renderPage([VIEW])
+    await userEvent.type(searchBox(), '헬리오')
+
+    await userEvent.click((await options())[0])
+
+    expect(Object.fromEntries(urlParams())).toEqual({ sggCd: '11710', lat: '37.499077', lng: '127.112296', r: '2000' })
+    expect(mapProps().area).toEqual({ center: { lat: 37.499077, lng: 127.112296 }, radius: 2000 })
+    expect(listbox()).not.toBeInTheDocument()
+    expect(searchBox()).toHaveValue('')
+    await wait(400)
+    expect(listbox()).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('history-back'))
+    expect(location()).toBe(VIEW)
+  })
+
+  it('좌표가 없는 단지를 고르면 단지 상세로 간다', async () => {
+    setup({ 헬리오: [NO_COORD] })
+    renderPage(['/'])
+    await userEvent.type(searchBox(), '헬리오')
+
+    await userEvent.click((await options())[0])
+
+    expect(await screen.findByText('단지 상세')).toBeInTheDocument()
+    expect(location()).toBe('/complexes/11710-9')
+  })
+
+  it('↑↓로 옮기고(끝에서 반대쪽으로 돈다) Enter로 고른다', async () => {
+    setup({ 헬리오: TWO })
+    renderPage(['/'])
+    await userEvent.type(searchBox(), '헬리오')
+    const [first, second] = await options()
+    const active = () => searchBox().getAttribute('aria-activedescendant')
+    expect(active()).toBeNull()
+
+    await userEvent.keyboard('{ArrowDown}')
+    expect(active()).toBe(first.id)
+    expect(first).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{ArrowDown}')
+    expect(active()).toBe(second.id)
+    expect(first).toHaveAttribute('aria-selected', 'false')
+    await userEvent.keyboard('{ArrowDown}')
+    expect(active()).toBe(first.id)
+    await userEvent.keyboard('{ArrowUp}')
+    expect(active()).toBe(second.id)
+    expect(searchBox()).toHaveFocus()
+
+    await userEvent.keyboard('{Enter}')
+    expect(location()).toBe('/?lat=37.51&lng=127.11&r=1000')
+  })
+
+  it('고른 줄이 없을 때 ↑는 마지막 줄로 가고, Enter는 아무것도 하지 않는다', async () => {
+    setup({ 헬리오: TWO })
+    renderPage(['/'])
+    await userEvent.type(searchBox(), '헬리오')
+    const [, second] = await options()
+
+    await userEvent.keyboard('{Enter}')
+    expect(location()).toBe('/')
+    expect(listbox()).toBeInTheDocument()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(searchBox()).toHaveAttribute('aria-activedescendant', second.id)
+  })
+
+  it('한글 조합 중의 Enter와 화살표는 무시한다', async () => {
+    setup({ 헬리오: TWO })
+    renderPage(['/'])
+    await userEvent.type(searchBox(), '헬리오')
+    const [first] = await options()
+    await userEvent.keyboard('{ArrowDown}')
+
+    fireEvent.keyDown(searchBox(), { key: 'ArrowDown', isComposing: true })
+    expect(searchBox()).toHaveAttribute('aria-activedescendant', first.id)
+    fireEvent.keyDown(searchBox(), { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(searchBox(), { key: 'Enter', keyCode: 229 })
+    expect(location()).toBe('/')
+  })
+
+  it('Esc로 닫으면 글자는 남고, ↓로 다시 연다', async () => {
+    const server = setup({ 헬리오: TWO })
+    renderPage(['/'])
+    await userEvent.type(searchBox(), '헬리오')
+    await options()
+
+    await userEvent.keyboard('{Escape}')
+    expect(listbox()).not.toBeInTheDocument()
+    expect(searchBox()).toHaveValue('헬리오')
+    await userEvent.keyboard('{ArrowDown}')
+    expect(listbox()).toBeInTheDocument()
+    expect(server.to(SEARCH)).toHaveLength(1)
+  })
+
+  it('바깥을 누르거나 Tab으로 나가면 닫는다', async () => {
+    setup({ 헬리오: TWO })
+    renderPage(['/'])
+    await waitFor(() => expect(regionSelect()).toBeEnabled())
+    await userEvent.type(searchBox(), '헬리오')
+    await options()
+
+    await userEvent.click(screen.getByRole('heading', { name: '주변 단지' }))
+    expect(listbox()).not.toBeInTheDocument()
+
+    await userEvent.click(searchBox())
+    expect(listbox()).toBeInTheDocument()
+    await userEvent.tab()
+    expect(listbox()).not.toBeInTheDocument()
+  })
+
+  it('목록이 열린 채 지도를 누르면 목록만 닫고, 다시 눌러야 중심을 옮긴다', async () => {
+    setup({ 헬리오: TWO })
+    renderPage(['/'])
+    await userEvent.type(searchBox(), '헬리오')
+    await options()
+
+    await userEvent.click(await screen.findByTestId('map'))
+    expect(listbox()).not.toBeInTheDocument()
+    expect(location()).toBe('/')
+    expect(searchBox()).toHaveValue('헬리오')
+
+    await userEvent.click(screen.getByTestId('map'))
+    expect(location()).toBe('/?lat=37.52&lng=127.02&r=1000')
+    expect(searchBox()).toHaveValue('')
+  })
+
+  it('목록이 뜨기 전에 지도를 누르면 치던 글자를 버리고 중심을 옮긴다', async () => {
+    const server = setup({ 헬리오: TWO })
+    renderPage(['/'])
+    await screen.findByText('반경 안에 단지가 없어요')
+
+    fireEvent.change(searchBox(), { target: { value: '헬리오' } })
+    await userEvent.click(screen.getByTestId('map'))
+
+    expect(searchBox()).toHaveValue('')
+    await wait(400)
+    expect(location()).toBe('/?lat=37.52&lng=127.02&r=1000')
+    expect(server.to(SEARCH)).toHaveLength(0)
+  })
+
+  it('새 결과를 기다리는 동안 이전 목록은 흐리고 고를 수 없다', async () => {
+    let resolveSecond: (response: MockResponse) => void = () => {}
+    setup({}, (url) =>
+      url.searchParams.get('q') === '헬리오'
+        ? { body: TWO }
+        : (new Promise<MockResponse>((resolve) => (resolveSecond = resolve)) as unknown as MockResponse),
+    )
+    renderPage(['/'])
+    await userEvent.type(searchBox(), '헬리오')
+    await options()
+
+    await userEvent.type(searchBox(), '시티')
+    expect(listbox()).toHaveAttribute('aria-busy', 'true')
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await userEvent.click((await options())[0])
+    expect(location()).toBe('/')
+
+    await wait(400)
+    act(() => resolveSecond({ body: [complex()] }))
+    await waitFor(() => expect(listbox()).toHaveAttribute('aria-busy', 'false'))
+    expect(await options()).toHaveLength(1)
+  })
+
+  it('결과가 없으면 알려 주고, 구로 좁혀 찾았으면 그것도 알린다', async () => {
+    setup()
+    const { unmount } = renderPage(['/'])
+    await userEvent.type(searchBox(), '없는단지')
+    expect(await screen.findByText('검색 결과가 없어요')).toBeInTheDocument()
+    expect(screen.queryByText(/안에서만 찾았어요/)).not.toBeInTheDocument()
+    unmount()
+
+    renderPage(['/?q=없는단지&sggCd=11710'])
+    expect(await screen.findByText('검색 결과가 없어요')).toBeInTheDocument()
+    expect(await screen.findByText('송파구 안에서만 찾았어요')).toBeInTheDocument()
+  })
+
+  it.each([
+    [20, true],
+    [19, false],
+  ])('결과가 %i건이면 검색어를 좁히라는 안내 표시: %s', async (count, shown) => {
+    setup({ 래미안: Array.from({ length: count }, (_, i) => complex({ aptSeq: `A-${i}`, name: `래미안 ${i}` })) })
+    renderPage(['/?q=래미안'])
+
+    expect(await options()).toHaveLength(count)
+    expect(screen.queryByText(/검색어를 더 구체적으로/) !== null).toBe(shown)
+  })
+
+  it('서버 오류면 다시 시도할 수 있고, 4xx면 버튼이 없다', async () => {
+    let calls = 0
+    setup({}, () => (++calls <= 2 ? { status: 500, body: { status: 500 } } : { body: TWO }))
+    const { unmount } = renderPage(['/?q=헬리오'])
+    expect(await screen.findByText('검색하지 못했어요')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect(await options()).toHaveLength(2)
+    unmount()
+
+    setup({}, () => ({ status: 400, body: { status: 400 } }))
+    renderPage(['/?q=헬리오'])
+    expect(await screen.findByText('검색하지 못했어요')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument()
+  })
+
+  it('구 목록을 못 불러와도 검색은 된다', async () => {
+    mockApi({ '/api/regions': { status: 500, body: {} }, [NEARBY]: nearby([]), [SEARCH]: { body: TWO } })
+    renderPage(['/?q=헬리오'])
+
+    expect(await options()).toHaveLength(2)
+    expect(await screen.findByRole('option', { name: '구 목록을 못 불러옴' })).toBeInTheDocument()
+    expect(regionSelect()).toBeDisabled()
+  })
+})
+
+describe('ExplorePage 옛 검색 링크(?q=)', () => {
+  it('검색어를 넣고 목록을 펼친 상태로 연다. 지도는 구 중심이고 주소는 그대로다', async () => {
     const server = setup({ 헬리오: [complex()] })
-    renderWithProviders(<ExplorePage />, { route: '/?q=헬리오&sggCd=11710' })
+    renderPage(['/?q=헬리오&sggCd=11710'])
 
     expect(searchBox()).toHaveValue('헬리오')
-    expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
-    await waitFor(() => expect(regionSelect()).toHaveValue('11710'))
-    expect(server.to(SEARCH)).toHaveLength(1)
+    expect(await options()).toHaveLength(1)
     expect(server.to(SEARCH)[0].searchParams.get('sggCd')).toBe('11710')
+    await waitFor(() => expect(mapProps().area.center).toEqual({ lat: 37.502294, lng: 127.123235 }))
+    expect(location()).toBe('/?q=헬리오&sggCd=11710')
   })
 
-  it('뒤로 가기로 URL이 바뀌면 입력값도 URL 값으로 바뀐다', async () => {
-    const server = setup({ 롯데: [complex({ aptSeq: 'L', name: '롯데캐슬' })], 헬리오: [complex()] })
-    renderWithProviders(<ExplorePage />, { entries: ['/?q=롯데', '/?q=헬리오'] })
+  it('1글자면 검색창만 채운다', async () => {
+    const server = setup()
+    renderPage(['/?q=롯'])
 
-    expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
-    fireEvent.click(screen.getByTestId('history-back'))
-
-    await waitFor(() => expect(searchBox()).toHaveValue('롯데'))
-    expect(await screen.findByText('롯데캐슬')).toBeInTheDocument()
+    expect(searchBox()).toHaveValue('롯')
     await wait(400)
-    // 입력값이 바뀐 뒤 debounce가 끝나도 URL을 다시 쓰지 않는다 (루프 없음)
-    expect(urlParams().get('q')).toBe('롯데')
-    expect(server.to(SEARCH).map((url) => url.searchParams.get('q'))).toEqual(['헬리오', '롯데'])
+    expect(listbox()).not.toBeInTheDocument()
+    expect(server.to(SEARCH)).toHaveLength(0)
   })
 
-  it('바깥에서 검색어가 지워지면(헤더의 Dream APT 등) 이전 검색어가 되살아나지 않는다', async () => {
+  it('고르면 주소에서 q를 지우고, 뒤로 가면 다시 펼친다', async () => {
+    setup({ 헬리오: [complex()] })
+    renderPage(['/?q=헬리오'])
+
+    await userEvent.click((await options())[0])
+    expect(location()).toBe('/?lat=37.499077&lng=127.112296&r=1000')
+    expect(searchBox()).toHaveValue('')
+
+    await userEvent.click(screen.getByTestId('history-back'))
+    expect(searchBox()).toHaveValue('헬리오')
+    expect(await options()).toHaveLength(1)
+  })
+
+  it('반경을 바꿔도 검색어는 남는다', async () => {
+    setup({ 헬리오: [complex()] })
+    renderPage(['/?q=헬리오'])
+    await options()
+
+    await userEvent.click(radiusButton('2km'))
+
+    expect(urlParams().get('q')).toBe('헬리오')
+    expect(searchBox()).toHaveValue('헬리오')
+  })
+
+  it('바깥에서 검색어가 지워지면(헤더의 Dream APT) 입력창도 비운다', async () => {
     setup({ 헬리오: [complex()] })
     renderWithProviders(
       <>
@@ -194,173 +427,14 @@ describe('ExplorePage 검색', () => {
       </>,
       { route: '/?q=헬리오' },
     )
-    expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
+    await options()
 
-    fireEvent.click(screen.getByRole('link', { name: '처음으로' }))
+    await userEvent.click(screen.getByRole('link', { name: '처음으로' }))
 
-    // 누른 직후: 예전에는 지난 입력값이 URL에 다시 쓰였다가 300ms 뒤에야 지워졌다
-    expect(urlParams().has('q')).toBe(false)
     expect(searchBox()).toHaveValue('')
+    expect(listbox()).not.toBeInTheDocument()
     await wait(400)
-    expect(urlParams().has('q')).toBe(false)
-  })
-
-  it('검색어 없는 주소에서 뒤로 가면 돌아온 검색어를 지우지 않는다', async () => {
-    setup({ 롯데: [complex({ name: '롯데캐슬' })] })
-    renderWithProviders(<ExplorePage />, { entries: ['/?q=롯데', '/'] })
-
-    fireEvent.click(screen.getByTestId('history-back'))
-
-    expect(urlParams().get('q')).toBe('롯데')
-    expect(searchBox()).toHaveValue('롯데')
-    expect(await screen.findByText('롯데캐슬')).toBeInTheDocument()
-    await wait(400)
-    expect(urlParams().get('q')).toBe('롯데')
-  })
-
-  it('입력을 지우면 기다리지 않고 바로 URL에서 검색어를 뺀다', async () => {
-    setup({ 헬리오: [complex()] })
-    renderWithProviders(<ExplorePage />, { route: '/?q=헬리오&sggCd=11710' })
-    expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
-
-    fireEvent.change(searchBox(), { target: { value: '' } })
-
-    expect(urlParams().has('q')).toBe(false)
-    expect(urlParams().get('sggCd')).toBe('11710')
-  })
-
-  it('이 화면이 URL에 쓴 값은 입력창으로 되돌리지 않는다 (입력 → URL → 입력 루프 없음)', async () => {
-    setup({ 래미안: [complex({ name: '래미안' })], '래미안 대치': [complex({ name: '래미안 대치팰리스' })] })
-    renderWithProviders(<ExplorePage />)
-
-    // URL에는 trim한 "래미안"이 쓰인다. 그 값을 입력창에 되돌리면 사용자가 친 공백이 사라진다
-    await userEvent.type(searchBox(), '래미안 ')
-    await waitFor(() => expect(urlParams().get('q')).toBe('래미안'))
-    await wait(100)
-    expect(searchBox()).toHaveValue('래미안 ')
-
-    await userEvent.type(searchBox(), '대치')
-    await waitFor(() => expect(urlParams().get('q')).toBe('래미안 대치'))
-    expect(searchBox()).toHaveValue('래미안 대치')
-  })
-
-  it('URL 반영 뒤 이어 친 글자도 유지된다', async () => {
-    setup({ 헬리오: [complex()], 헬리오시티: [complex()] })
-    renderWithProviders(<ExplorePage />)
-
-    await userEvent.type(searchBox(), '헬리오')
-    await waitFor(() => expect(urlParams().get('q')).toBe('헬리오'))
-    await userEvent.type(searchBox(), '시티')
-
-    expect(searchBox()).toHaveValue('헬리오시티')
-    await waitFor(() => expect(urlParams().get('q')).toBe('헬리오시티'))
-    expect(searchBox()).toHaveValue('헬리오시티')
-  })
-
-  it('입력을 지우면 이전 결과를 바로 없앤다', async () => {
-    setup({ 헬리오: [complex()] })
-    renderWithProviders(<ExplorePage />, { route: '/?q=헬리오' })
-    expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
-
-    await userEvent.clear(searchBox())
-
-    expect(screen.queryByText('헬리오시티')).not.toBeInTheDocument()
-  })
-
-  it('앞뒤 공백만 다른 검색어는 같은 캐시를 써서 다시 요청하지 않는다', async () => {
-    const server = setup({ 헬리오: [complex()] })
-    renderWithProviders(<ExplorePage />)
-
-    await userEvent.type(searchBox(), '헬리오')
-    expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
-    await userEvent.type(searchBox(), ' ')
-    await wait(400)
-
-    expect(server.to(SEARCH)).toHaveLength(1)
-    expect(screen.getByText('헬리오시티')).toBeInTheDocument()
-  })
-
-  it('구를 고르면 요청에 sggCd가 붙고 구 거래량 링크가 나온다', async () => {
-    const server = setup({ 헬리오: [complex()] })
-    renderWithProviders(<ExplorePage />, { route: '/?q=헬리오' })
-    expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
-    await waitFor(() => expect(regionSelect()).toBeEnabled())
-
-    await userEvent.selectOptions(regionSelect(), '송파구')
-
-    expect(screen.getByRole('link', { name: '송파구 거래량 보기 →' })).toHaveAttribute('href', '/regions/11710')
-    await waitFor(() => expect(server.to(SEARCH)).toHaveLength(2))
-    expect(server.to(SEARCH)[1].searchParams.get('sggCd')).toBe('11710')
-    expect(urlParams().get('sggCd')).toBe('11710')
-  })
-
-  it('구 목록을 못 불러와도 구 선택만 막히고 검색은 된다', async () => {
-    mockApi({
-      '/api/regions': { status: 500, body: {} },
-      '/api/complexes': { body: [complex()] },
-    })
-    renderWithProviders(<ExplorePage />, { route: '/?q=헬리오' })
-
-    expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('option', { name: '구 목록을 못 불러옴' })).toBeInTheDocument())
-    expect(regionSelect()).toBeDisabled()
-  })
-
-  it.each([
-    [20, true],
-    [19, false],
-  ])('결과가 %i건이면 검색어를 좁히라는 안내 표시: %s', async (count, shown) => {
-    const items = Array.from({ length: count }, (_, i) => complex({ aptSeq: `A-${i}`, name: `래미안 ${i}` }))
-    setup({ 래미안: items })
-    renderWithProviders(<ExplorePage />, { route: '/?q=래미안' })
-
-    expect(await screen.findByText('래미안 0')).toBeInTheDocument()
-    expect(screen.queryByText(/검색어를 더 구체적으로/) !== null).toBe(shown)
-  })
-
-  it('결과가 0건이면 빈 상태, 구 필터 중이면 필터를 풀라고 안내한다', async () => {
-    setup()
-    renderWithProviders(<ExplorePage />, { route: '/?q=없는단지&sggCd=11710' })
-
-    expect(await screen.findByText("'없는단지' 검색 결과가 없어요")).toBeInTheDocument()
-    expect(await screen.findByText(/구 필터를 풀어 보세요/)).toBeInTheDocument()
-  })
-
-  it('구 필터 없이 0건이면 단지명 일부나 법정동 이름으로 찾으라고 안내한다', async () => {
-    setup()
-    renderWithProviders(<ExplorePage />, { route: '/?q=역삼1동' })
-
-    expect(await screen.findByText("'역삼1동' 검색 결과가 없어요")).toBeInTheDocument()
-    expect(screen.getByText(/법정동 이름\(예: 가락동\)/)).toBeInTheDocument()
-  })
-
-  it('서버 오류면 다시 시도 버튼을 보여주고, 누르면 다시 요청한다', async () => {
-    let calls = 0
-    const server = setup({}, () => {
-      calls++
-      return calls <= 2 ? { status: 500, body: { status: 500 } } : { body: [complex()] }
-    })
-    renderWithProviders(<ExplorePage />, { route: '/?q=헬리오' })
-
-    // 5xx는 한 번 재시도한 뒤 오류 표시
-    expect(await screen.findByText('데이터를 불러오지 못했어요')).toBeInTheDocument()
-    expect(server.to(SEARCH)).toHaveLength(2)
-
-    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
-
-    expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
-    expect(server.to(SEARCH)).toHaveLength(3)
-  })
-
-  it('400이면 재시도하지 않고 다시 시도 버튼도 없다', async () => {
-    const server = setup({}, () => ({ status: 400, body: { status: 400, detail: 'Validation failure' } }))
-    renderWithProviders(<ExplorePage />, { route: '/?q=헬리오' })
-
-    expect(await screen.findByText('요청을 처리할 수 없어요')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument()
-    // 지금 페이지가 검색이라 "단지 검색으로 가기"는 자기 자신을 가리킨다
-    expect(screen.queryByRole('link', { name: '단지 검색으로 가기' })).not.toBeInTheDocument()
-    expect(server.to(SEARCH)).toHaveLength(1)
+    expect(location()).toBe('/')
   })
 })
 
@@ -421,8 +495,8 @@ describe('ExplorePage 주변', () => {
     renderPage()
 
     await screen.findByRole('region', { name: '주변 단지 목록' })
-    expect(mapProps().area?.center).toMatchObject({ lat: 37.499077, lng: 127.112296 })
-    expect(mapProps().area?.radius).toBe(1000)
+    expect(mapProps().area.center).toMatchObject({ lat: 37.499077, lng: 127.112296 })
+    expect(mapProps().area.radius).toBe(1000)
     expect(mapProps().items).toMatchObject([{ aptSeq: '11710-8865', lat: 37.5, lng: 127.1, tooltip: '헬리오시티 · 0m' }])
   })
 
@@ -605,109 +679,5 @@ describe('ExplorePage 구 선택', () => {
     expect(location()).toBe('/?lat=37.549236&lng=126.843129&r=1000')
     expect(mapProps().area).toEqual({ center: GANGSEO, radius: 1000 })
     expect(server.to(NEARBY)).toHaveLength(1)
-  })
-})
-
-describe('ExplorePage 모드 전환', () => {
-  const NO_COORD = complex({ aptSeq: '11710-9', name: '좌표 없는 단지', lat: null, lng: null })
-  const SEARCH_URL = '/?q=헬리오&sggCd=11710&lat=37.51&lng=127.01&r=2000'
-
-  it('검색 모드는 반경 없이 좌표 있는 결과만 지도에 넘기고, 주변 단지는 요청하지 않는다', async () => {
-    const server = setup({ 헬리오: [complex(), NO_COORD] })
-    renderPage([SEARCH_URL])
-
-    expect(await screen.findByText('좌표 없는 단지')).toBeInTheDocument()
-    expect(mapProps().area).toBeUndefined()
-    expect(mapProps().items).toEqual([
-      { aptSeq: '11710-2884', name: '헬리오시티', lat: 37.499077, lng: 127.112296, tooltip: '헬리오시티 · 송파구 가락동' },
-    ])
-    expect(screen.queryByRole('group', { name: '반경' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '단지 검색' })).toBeInTheDocument()
-    expect(document.title).toBe('단지 검색 · Dream APT')
-    expect(server.to(NEARBY)).toHaveLength(0)
-  })
-
-  it('글자를 치는 동안에는 지도에 같은 배열을 넘긴다 (지도 보기가 되돌아가지 않게)', async () => {
-    setup({ 헬리오: [complex()] })
-    renderPage([SEARCH_URL])
-    await screen.findByText('헬리오시티')
-    const before = mapProps().items
-
-    fireEvent.change(searchBox(), { target: { value: '헬리오시' } })
-
-    expect(searchBox()).toHaveValue('헬리오시')
-    expect(mapProps().items).toBe(before)
-  })
-
-  it('"주변 보기"는 그 단지를 중심으로 주변 모드가 되고, 뒤로 가면 검색 결과로 돌아온다', async () => {
-    const server = setup({ 헬리오: [complex()] })
-    const scrollTo = vi.fn()
-    vi.stubGlobal('scrollTo', scrollTo)
-    renderPage([SEARCH_URL])
-
-    await userEvent.click(await screen.findByRole('button', { name: '헬리오시티 주변 보기' }))
-
-    // 보던 반경(2km)과 고른 구는 유지한다
-    expect(Object.fromEntries(urlParams())).toEqual({ sggCd: '11710', lat: '37.499077', lng: '127.112296', r: '2000' })
-    expect(searchBox()).toHaveValue('')
-    expect(mapProps().area).toMatchObject({ center: { lat: 37.499077, lng: 127.112296 }, radius: 2000 })
-    expect(screen.getByRole('heading', { name: '주변 단지' })).toBeInTheDocument()
-    expect(scrollTo).toHaveBeenCalledWith(0, 0)
-    await wait(400)
-    expect(urlParams().has('q')).toBe(false)
-    expect(server.to(NEARBY)).toHaveLength(1)
-
-    await userEvent.click(screen.getByTestId('history-back'))
-    expect(searchBox()).toHaveValue('헬리오')
-    expect(screen.getByText('헬리오시티')).toBeInTheDocument()
-    await wait(400)
-    expect(urlParams().get('q')).toBe('헬리오')
-  })
-
-  it('좌표 없는 단지에는 "주변 보기"가 없다', async () => {
-    setup({ 헬리오: [NO_COORD] })
-    renderPage([SEARCH_URL])
-
-    expect(await screen.findByText('좌표 없는 단지')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /주변 보기/ })).not.toBeInTheDocument()
-    expect(mapProps().items).toEqual([])
-  })
-
-  it('검색 모드에서 지도를 누르면 그 위치의 주변 모드가 되고, 뒤로 가면 검색 결과로 돌아온다', async () => {
-    setup({ 헬리오: [complex()] })
-    renderPage([SEARCH_URL])
-    await screen.findByText('헬리오시티')
-
-    act(() => mapProps().onCenterChange(37.52, 127.02))
-
-    expect(Object.fromEntries(urlParams())).toEqual({ sggCd: '11710', lat: '37.52', lng: '127.02', r: '2000' })
-    await userEvent.click(screen.getByTestId('history-back'))
-    expect(urlParams().get('q')).toBe('헬리오')
-  })
-
-  it('글자를 치고 300ms 안에 지도를 누르면 치던 검색어를 버린다', async () => {
-    const server = setup({ 헬리오: [complex()] })
-    renderPage(['/'])
-    await screen.findByText('반경 안에 단지가 없어요')
-
-    fireEvent.change(searchBox(), { target: { value: '헬리오' } })
-    act(() => mapProps().onCenterChange(37.52, 127.02))
-
-    expect(searchBox()).toHaveValue('')
-    await wait(400)
-    expect(location()).toBe('/?lat=37.52&lng=127.02&r=1000')
-    expect(server.to(SEARCH)).toHaveLength(0)
-  })
-
-  it('검색어를 지우면 보던 중심·반경의 주변 모드로 돌아간다', async () => {
-    const server = setup({ 헬리오: [complex()] })
-    renderPage([SEARCH_URL])
-    await screen.findByText('헬리오시티')
-
-    await userEvent.clear(searchBox())
-
-    expect(Object.fromEntries(urlParams())).toEqual({ sggCd: '11710', lat: '37.51', lng: '127.01', r: '2000' })
-    await waitFor(() => expect(server.to(NEARBY)).toHaveLength(1))
-    expect(Object.fromEntries(server.to(NEARBY)[0].searchParams)).toMatchObject({ lat: '37.51', lng: '127.01', radius: '2000' })
   })
 })
