@@ -1,5 +1,6 @@
 package com.dreamapt.watchlist;
 
+import java.sql.Types;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -15,11 +16,13 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class WatchlistRepository {
 
-    // 이미 있으면 아무것도 안 한다 → PUT을 여러 번 보내도 결과가 같다
+    // 이미 있는 단지면 면적이 왔을 때만 바꾸고, null이면 저장된 면적을 그대로 둔다 (COALESCE).
+    // created_at은 바꾸지 않는다 → PUT을 여러 번 보내도 결과가 같다
     private static final String ADD = """
-            INSERT INTO watchlist (member_id, apt_seq, created_at)
-            VALUES (:memberId, :aptSeq, now())
-            ON CONFLICT (member_id, apt_seq) DO NOTHING
+            INSERT INTO watchlist (member_id, apt_seq, area_group, created_at)
+            VALUES (:memberId, :aptSeq, :areaGroup, now())
+            ON CONFLICT (member_id, apt_seq) DO UPDATE SET
+                area_group = COALESCE(EXCLUDED.area_group, watchlist.area_group)
             """;
 
     private static final String REMOVE = """
@@ -42,7 +45,7 @@ public class WatchlistRepository {
     // 최근 추가순. 최근 거래일은 LATERAL 안에서 apt_seq로 걸러 뷰의 윈도 계산이 그 단지에만 돌게 한다 (ComplexQueryRepository.SEARCH와 같은 방식).
     // GROUP BY 없는 max()는 거래가 0건이어도 한 행(null)을 돌려주므로, 거래 없는 단지도 CROSS JOIN에서 빠지지 않는다
     private static final String FIND_ALL = """
-            SELECT w.apt_seq, c.name, c.sgg_cd, r.sgg_nm, recent.last_deal_date, w.created_at
+            SELECT w.apt_seq, c.name, c.sgg_cd, r.sgg_nm, w.area_group, recent.last_deal_date, w.created_at
             FROM watchlist w
             JOIN apt_complex c ON c.apt_seq = w.apt_seq
             LEFT JOIN region r ON r.sgg_cd = c.sgg_cd
@@ -62,12 +65,14 @@ public class WatchlistRepository {
                 rs.getString("name"),
                 rs.getString("sgg_cd"),
                 rs.getString("sgg_nm"),
+                rs.getObject("area_group", Integer.class),
                 rs.getObject("last_deal_date", LocalDate.class),
                 rs.getObject("created_at", OffsetDateTime.class)));
     }
 
-    public void add(long memberId, String aptSeq) {
-        jdbc.update(ADD, params(memberId, aptSeq));
+    /** @param areaGroup 목표 면적. null이면 이미 저장된 면적을 바꾸지 않는다 */
+    public void add(long memberId, String aptSeq, Integer areaGroup) {
+        jdbc.update(ADD, params(memberId, aptSeq).addValue("areaGroup", areaGroup, Types.INTEGER));
     }
 
     public void remove(long memberId, String aptSeq) {

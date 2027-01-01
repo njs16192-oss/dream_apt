@@ -88,13 +88,14 @@ class WithdrawalIntegrationTest {
 
     @AfterEach
     void cleanUp() {
-        rows.clear();
+        // member_home → apt_complex FK에는 CASCADE가 없다. 회원을 먼저 지워야 단지를 지울 수 있다
         jdbc.update("DELETE FROM member");
+        rows.clear();
         jdbc.update("DELETE FROM spring_session");
     }
 
     @Test
-    void 맞는_비밀번호면_204이고_회원_관심단지_알림_세션이_모두_지워진다() throws Exception {
+    void 맞는_비밀번호면_204이고_회원_내_집_관심단지_알림_세션이_모두_지워진다() throws Exception {
         Browser browser = login(ME);
         long id = memberId(ME);
 
@@ -103,6 +104,7 @@ class WithdrawalIntegrationTest {
                 .andReturn().getResponse();
 
         assertThat(count("member WHERE id = ?", id)).isZero();
+        assertThat(count("member_home WHERE member_id = ?", id)).isZero();
         assertThat(count("watchlist WHERE member_id = ?", id)).isZero();
         assertThat(count("notification WHERE member_id = ?", id)).isZero();
         assertThat(sessions(ME)).isZero();
@@ -233,9 +235,10 @@ class WithdrawalIntegrationTest {
         me(browser).andExpect(status().isOk());
     }
 
-    /** 회원·관심단지·알림이 1행씩, 세션이 1개 남아 있다 (로그인을 한 번 한 뒤에 쓴다) */
+    /** 회원·내 집·관심단지·알림이 1행씩, 세션이 1개 남아 있다 (로그인을 한 번 한 뒤에 쓴다) */
     private void assertNothingDeleted(String email) {
         long id = memberId(email);
+        assertThat(count("member_home WHERE member_id = ?", id)).isEqualTo(1);
         assertThat(count("watchlist WHERE member_id = ?", id)).isEqualTo(1);
         assertThat(count("notification WHERE member_id = ?", id)).isEqualTo(1);
         assertThat(sessions(email)).isEqualTo(1);
@@ -243,6 +246,8 @@ class WithdrawalIntegrationTest {
 
     private void addMemberData(String email) {
         long id = memberId(email);
+        jdbc.update("INSERT INTO member_home (member_id, apt_seq, area_group, updated_at) VALUES (?, ?, 85, now())",
+                id, APT);
         jdbc.update("INSERT INTO watchlist (member_id, apt_seq, created_at) VALUES (?, ?, now())", id, APT);
         jdbc.update("INSERT INTO notification (member_id, new_high_event_id, created_at) VALUES (?, ?, now())",
                 id, eventId);

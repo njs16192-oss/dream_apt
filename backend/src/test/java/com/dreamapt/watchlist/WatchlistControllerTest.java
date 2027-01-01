@@ -58,9 +58,9 @@ class WatchlistControllerTest {
     @Test
     void 목록은_로그인한_회원의_것을_준다() throws Exception {
         given(service.findAll(MEMBER_ID)).willReturn(List.of(
-                new WatchlistItem(HELIO, "헬리오시티", "11710", "송파구", LocalDate.of(2026, 10, 12),
+                new WatchlistItem(HELIO, "헬리오시티", "11710", "송파구", 85, LocalDate.of(2026, 10, 12),
                         OffsetDateTime.parse("2026-11-01T01:00:00Z")),
-                new WatchlistItem("11710-1", "파크리오", "11710", "송파구", null,
+                new WatchlistItem("11710-1", "파크리오", "11710", "송파구", null, null,
                         OffsetDateTime.parse("2026-10-31T01:00:00Z"))));
 
         String body = mockMvc.perform(get("/api/me/watchlist").with(loggedIn()))
@@ -68,9 +68,9 @@ class WatchlistControllerTest {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         assertThat(body).isEqualTo("""
-                [{"aptSeq":"11710-8865","name":"헬리오시티","sggCd":"11710","sggName":"송파구",\
+                [{"aptSeq":"11710-8865","name":"헬리오시티","sggCd":"11710","sggName":"송파구","areaGroup":85,\
                 "lastDealDate":"2026-10-12","addedAt":"2026-11-01T01:00:00Z"},\
-                {"aptSeq":"11710-1","name":"파크리오","sggCd":"11710","sggName":"송파구",\
+                {"aptSeq":"11710-1","name":"파크리오","sggCd":"11710","sggName":"송파구","areaGroup":null,\
                 "lastDealDate":null,"addedAt":"2026-10-31T01:00:00Z"}]""");
     }
 
@@ -80,12 +80,32 @@ class WatchlistControllerTest {
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
-        verify(service).add(MEMBER_ID, HELIO);
+        verify(service).add(MEMBER_ID, HELIO, null);
+    }
+
+    @Test
+    void 본문의_면적을_목표_면적으로_넘기고_금액_같은_다른_값은_무시한다() throws Exception {
+        mockMvc.perform(put("/api/me/watchlist/{aptSeq}", HELIO).with(loggedIn()).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"areaGroup\":85,\"cash\":30000,\"loan\":20000}"))
+                .andExpect(status().isNoContent());
+
+        verify(service).add(MEMBER_ID, HELIO, 85);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = { "{}", "{\"areaGroup\":null}" })
+    void 본문에_면적이_없으면_null로_넘긴다(String body) throws Exception {
+        mockMvc.perform(put("/api/me/watchlist/{aptSeq}", HELIO).with(loggedIn()).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNoContent());
+
+        verify(service).add(MEMBER_ID, HELIO, null);
     }
 
     @Test
     void 없는_단지를_추가하면_ProblemDetail_404() throws Exception {
-        willThrow(new NotFoundException("단지를 찾을 수 없습니다")).given(service).add(MEMBER_ID, "99999-1");
+        willThrow(new NotFoundException("단지를 찾을 수 없습니다")).given(service).add(MEMBER_ID, "99999-1", null);
 
         mockMvc.perform(put("/api/me/watchlist/{aptSeq}", "99999-1").with(loggedIn()).with(csrf()))
                 .andExpect(status().isNotFound())
@@ -96,7 +116,7 @@ class WatchlistControllerTest {
 
     @Test
     void 개수_제한을_넘으면_ProblemDetail_409() throws Exception {
-        willThrow(new ConflictException("관심단지는 최대 50개까지입니다")).given(service).add(MEMBER_ID, HELIO);
+        willThrow(new ConflictException("관심단지는 최대 50개까지입니다")).given(service).add(MEMBER_ID, HELIO, null);
 
         mockMvc.perform(put("/api/me/watchlist/{aptSeq}", HELIO).with(loggedIn()).with(csrf()))
                 .andExpect(status().isConflict())

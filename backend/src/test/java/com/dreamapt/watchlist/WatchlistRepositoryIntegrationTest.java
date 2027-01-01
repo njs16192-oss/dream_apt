@@ -58,7 +58,7 @@ class WatchlistRepositoryIntegrationTest {
 
     @Test
     void 추가한_단지만_있다고_답한다() {
-        repository.add(me, HELIO);
+        repository.add(me, HELIO, null);
 
         assertThat(repository.exists(me, HELIO)).isTrue();
         assertThat(repository.exists(me, PARK)).isFalse();
@@ -67,17 +67,17 @@ class WatchlistRepositoryIntegrationTest {
 
     @Test
     void 같은_단지를_두_번_추가해도_행은_하나다() {
-        repository.add(me, HELIO);
-        repository.add(me, HELIO);
+        repository.add(me, HELIO, null);
+        repository.add(me, HELIO, null);
 
         assertThat(repository.count(me)).isEqualTo(1);
     }
 
     @Test
     void 개수는_회원별로_센다() {
-        repository.add(me, HELIO);
-        repository.add(me, PARK);
-        repository.add(other, HELIO);
+        repository.add(me, HELIO, null);
+        repository.add(me, PARK, null);
+        repository.add(other, HELIO, null);
 
         assertThat(repository.count(me)).isEqualTo(2);
         assertThat(repository.count(other)).isEqualTo(1);
@@ -85,8 +85,8 @@ class WatchlistRepositoryIntegrationTest {
 
     @Test
     void 해제는_내_행만_지운다() {
-        repository.add(me, HELIO);
-        repository.add(other, HELIO);
+        repository.add(me, HELIO, null);
+        repository.add(other, HELIO, null);
 
         repository.remove(other, HELIO);
 
@@ -126,7 +126,7 @@ class WatchlistRepositoryIntegrationTest {
         rows.trade(HELIO, LocalDate.of(2026, 10, 20)).cancelled().insert();
         rows.trade(HELIO, LocalDate.of(2026, 10, 21)).missing().insert();
         rows.trades(HELIO, LocalDate.of(2026, 10, 22), 10, 90_000); // 같은 날 10건 → 일괄 거래
-        repository.add(me, HELIO);
+        repository.add(me, HELIO, null);
 
         assertThat(repository.findAll(me)).singleElement()
                 .extracting(WatchlistItem::lastDealDate).isEqualTo(LocalDate.of(2026, 10, 1));
@@ -145,15 +145,78 @@ class WatchlistRepositoryIntegrationTest {
 
     @Test
     void 목록에_다른_회원의_관심단지는_나오지_않는다() {
-        repository.add(me, HELIO);
-        repository.add(other, PARK);
+        repository.add(me, HELIO, null);
+        repository.add(other, PARK, null);
 
         assertThat(repository.findAll(me)).extracting(WatchlistItem::aptSeq).containsExactly(HELIO);
         assertThat(repository.findAll(TestMembers.insert(jdbc, "empty@example.com"))).isEmpty();
     }
 
+    @Test
+    void 면적과_함께_추가하면_목표_면적으로_저장한다() {
+        repository.add(me, HELIO, 85);
+
+        assertThat(areaGroup(me, HELIO)).isEqualTo(85);
+    }
+
+    @Test
+    void 면적_없이_추가하면_목표_면적은_null이다() {
+        repository.add(me, HELIO, null);
+
+        assertThat(repository.findAll(me)).singleElement().extracting(WatchlistItem::areaGroup).isNull();
+    }
+
+    @Test
+    void 이미_있는_단지에_면적_없이_다시_오면_저장된_면적을_그대로_둔다() {
+        repository.add(me, HELIO, 85);
+
+        repository.add(me, HELIO, null);
+
+        assertThat(areaGroup(me, HELIO)).isEqualTo(85);
+    }
+
+    @Test
+    void 이미_있는_단지에_면적이_오면_그_면적으로_바꾼다() {
+        repository.add(me, HELIO, 85);
+
+        repository.add(me, HELIO, 60);
+
+        assertThat(areaGroup(me, HELIO)).isEqualTo(60);
+    }
+
+    @Test
+    void 면적을_고르지_않은_단지에_면적이_오면_채운다() {
+        repository.add(me, HELIO, null);
+
+        repository.add(me, HELIO, 60);
+
+        assertThat(areaGroup(me, HELIO)).isEqualTo(60);
+    }
+
+    @Test
+    void 면적을_바꿔도_추가_시각과_다른_행은_그대로다() {
+        addAt(me, HELIO, "2026-11-01T10:00:00+09:00");
+        repository.add(me, PARK, 85);
+        repository.add(other, HELIO, 85);
+
+        repository.add(me, HELIO, 60);
+
+        assertThat(item(me, HELIO).addedAt()).isEqualTo(OffsetDateTime.parse("2026-11-01T10:00:00+09:00"));
+        assertThat(areaGroup(me, PARK)).isEqualTo(85);
+        assertThat(areaGroup(other, HELIO)).isEqualTo(85);
+    }
+
+    private Integer areaGroup(long memberId, String aptSeq) {
+        return item(memberId, aptSeq).areaGroup();
+    }
+
+    private WatchlistItem item(long memberId, String aptSeq) {
+        return repository.findAll(memberId).stream().filter(item -> item.aptSeq().equals(aptSeq))
+                .findFirst().orElseThrow();
+    }
+
     private void addAt(long memberId, String aptSeq, String createdAt) {
-        repository.add(memberId, aptSeq);
+        repository.add(memberId, aptSeq, null);
         jdbc.update("UPDATE watchlist SET created_at = ?::timestamptz WHERE member_id = ? AND apt_seq = ?",
                 createdAt, memberId, aptSeq);
     }
