@@ -2,15 +2,24 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
-/** 이 문서를 배포하는 날. 내용을 바꾸면 같이 바꾼다 */
-const EFFECTIVE_DATE = '2026년 12월 31일'
+/** 이 문서를 배포하는 날. 내용을 바꾸면 같이 바꾸고, 바꾸기 전 날짜와 바뀐 내용을 CHANGES 맨 위에 더한다 */
+const EFFECTIVE_DATE = '2027년 1월 2일'
+
+/** 변경 이력. 최근 것부터. 기존 회원이 무엇이 바뀌었는지 알 수 있게 남긴다 */
+const CHANGES = [
+  {
+    date: '2027년 1월 2일',
+    previousDate: '2026년 12월 31일',
+    summary: '보관하는 정보에 내 집·목표 면적 추가',
+  },
+]
 
 const CONTACT_EMAIL = 'project408seoul@gmail.com'
 const ORACLE_INQUIRY_URL = 'https://www.oracle.com/legal/data-privacy-inquiry-form/'
 
 /**
  * 개인정보 처리방침. 로그인 없이 열린다.
- * 실제 동작을 적은 문서다. 보관 항목(V11~V15), 쿠키, 횟수 제한(AuthRateLimiter), 접속 로그(frontend/nginx.conf),
+ * 실제 동작을 적은 문서다. 보관 항목(V11~V15, V18), 쿠키, 횟수 제한(AuthRateLimiter), 접속 로그(frontend/nginx.conf),
  * 백업 보관 기간(infra/k8s/backup.yaml, docs/deploy.md), 지도 타일 주소(MapView)를 바꾸면 여기도 고친다.
  */
 export function PrivacyPage() {
@@ -27,15 +36,19 @@ export function PrivacyPage() {
         <ul className="list-disc space-y-1 pl-5">
           <li>이메일</li>
           <li>비밀번호 (BCrypt 해시로 바꿔 저장하며, 원문은 저장하지 않습니다)</li>
-          <li>관심단지</li>
+          <li>내 집 (단지와 면적)</li>
+          <li>관심단지와 목표 면적</li>
           <li>알림</li>
           <li>가입 시각</li>
           <li>로그인 세션</li>
         </ul>
+        <p>
+          갈아타기 시뮬레이터에 입력한 현금, 대출, 집 가격은 계산에만 쓰고 보관하지 않습니다.
+        </p>
       </Section>
 
       <Section title="쓰는 곳">
-        <p>로그인, 관심단지, 신고가 알림에 씁니다. 광고나 분석에는 쓰지 않습니다.</p>
+        <p>로그인, 관심단지, 신고가 알림, 내 집과 목표 단지의 가격 비교에 씁니다. 광고나 분석에는 쓰지 않습니다.</p>
       </Section>
 
       <Section title="만 14세 미만">
@@ -150,6 +163,13 @@ export function PrivacyPage() {
 
       <Section title="바뀔 때">
         <p>이 내용이 바뀌면 이 페이지에서 알립니다.</p>
+        <ul className="list-disc space-y-1 pl-5">
+          {CHANGES.map((change) => (
+            <li key={change.date}>
+              {change.date}: {change.summary} (이전 시행일: {change.previousDate})
+            </li>
+          ))}
+        </ul>
       </Section>
     </article>
   )

@@ -13,7 +13,7 @@ const ME = { id: 1, email: 'user@example.com', role: 'USER' }
 const WATCHLIST = '/api/me/watchlist'
 
 function item(aptSeq: string): Schemas['WatchlistItem'] {
-  return { aptSeq, name: '단지', sggCd: '11710', sggName: '송파구', lastDealDate: null, addedAt: '2026-11-01T10:00:00Z' }
+  return { aptSeq, name: '단지', sggCd: '11710', sggName: '송파구', areaGroup: null, lastDealDate: null, addedAt: '2026-11-01T10:00:00Z' }
 }
 
 const button = () => screen.getByRole('button', { name: '관심단지' })
@@ -21,7 +21,7 @@ const button = () => screen.getByRole('button', { name: '관심단지' })
 describe('WatchButton 표시', () => {
   it('비로그인이면 이 단지로 돌아오는 로그인 링크이고, 관심단지 목록을 묻지 않는다', async () => {
     const server = mockApi({})
-    renderWithProviders(<WatchButton aptSeq={APT_SEQ} />, { route: ROUTE })
+    renderWithProviders(<WatchButton aptSeq={APT_SEQ} areaGroup={85} />, { route: ROUTE })
 
     expect(await screen.findByRole('link', { name: '관심단지' })).toHaveAttribute(
       'href',
@@ -33,7 +33,7 @@ describe('WatchButton 표시', () => {
 
   it('로그인 확인 중에는 링크도 버튼도 없다', async () => {
     const server = mockApi({ 'GET /api/me': () => new Promise(() => {}) })
-    renderWithProviders(<WatchButton aptSeq={APT_SEQ} />, { route: ROUTE })
+    renderWithProviders(<WatchButton aptSeq={APT_SEQ} areaGroup={85} />, { route: ROUTE })
 
     await vi.waitFor(() => expect(server.to('/api/me')).toHaveLength(1))
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
@@ -42,7 +42,7 @@ describe('WatchButton 표시', () => {
 
   it('내 목록에 있으면 눌린 상태(★)', async () => {
     mockApi({ 'GET /api/me': { body: ME }, [WATCHLIST]: { body: [item('11680-1'), item(APT_SEQ)] } })
-    renderWithProviders(<WatchButton aptSeq={APT_SEQ} />, { route: ROUTE })
+    renderWithProviders(<WatchButton aptSeq={APT_SEQ} areaGroup={85} />, { route: ROUTE })
 
     await vi.waitFor(() => expect(button()).toBeEnabled())
     expect(button()).toHaveAttribute('aria-pressed', 'true')
@@ -51,7 +51,7 @@ describe('WatchButton 표시', () => {
 
   it('내 목록에 없으면 안 눌린 상태(☆)', async () => {
     mockApi({ 'GET /api/me': { body: ME }, [WATCHLIST]: { body: [item('11680-1')] } })
-    renderWithProviders(<WatchButton aptSeq={APT_SEQ} />, { route: ROUTE })
+    renderWithProviders(<WatchButton aptSeq={APT_SEQ} areaGroup={85} />, { route: ROUTE })
 
     await vi.waitFor(() => expect(button()).toBeEnabled())
     expect(button()).toHaveAttribute('aria-pressed', 'false')
@@ -60,7 +60,7 @@ describe('WatchButton 표시', () => {
 
   it('목록을 불러오는 동안에는 누를 수 없다', async () => {
     const server = mockApi({ 'GET /api/me': { body: ME }, [WATCHLIST]: () => new Promise(() => {}) })
-    renderWithProviders(<WatchButton aptSeq={APT_SEQ} />, { route: ROUTE })
+    renderWithProviders(<WatchButton aptSeq={APT_SEQ} areaGroup={85} />, { route: ROUTE })
 
     await vi.waitFor(() => expect(server.to(WATCHLIST)).toHaveLength(1))
     expect(button()).toBeDisabled()
@@ -69,7 +69,7 @@ describe('WatchButton 표시', () => {
 
   it('목록을 불러오지 못하면(500) 누를 수 없고 이유를 title로 알린다', async () => {
     const server = mockApi({ 'GET /api/me': { body: ME }, [WATCHLIST]: { status: 500, body: { status: 500 } } })
-    renderWithProviders(<WatchButton aptSeq={APT_SEQ} />, { route: ROUTE })
+    renderWithProviders(<WatchButton aptSeq={APT_SEQ} areaGroup={85} />, { route: ROUTE })
 
     // 재시도까지 끝나기를 기다린다
     await vi.waitFor(() => expect(button()).toHaveAttribute('title', '관심단지 목록을 불러오지 못했어요'))
@@ -88,7 +88,12 @@ describe('WatchButton 추가·해제', () => {
    * 로그인한 회원 + 서버의 관심단지 목록을 흉내 낸다. PUT·DELETE가 성공하면 목록이 바뀌어 다음 GET에 반영된다.
    * put·del을 주면 그 응답을 쓰고 목록은 바꾸지 않는다 (실패 상황).
    */
-  function setupServer({ watched = false, put, del }: { watched?: boolean; put?: Handler; del?: Handler } = {}) {
+  function setupServer({
+    watched = false,
+    put,
+    del,
+    areaGroups = [],
+  }: { watched?: boolean; put?: Handler; del?: Handler; areaGroups?: Schemas['AreaGroupSummary'][] } = {}) {
     document.cookie = 'XSRF-TOKEN=t; path=/'
     let list = watched ? [item(APT_SEQ)] : [item('11680-1')]
     return mockApi({
@@ -106,7 +111,7 @@ describe('WatchButton 추가·해제', () => {
           list = list.filter((entry) => entry.aptSeq !== APT_SEQ)
           return { status: 204 }
         }),
-      [`/api/complexes/${APT_SEQ}`]: { body: complexDetail() },
+      [`/api/complexes/${APT_SEQ}`]: { body: { ...complexDetail(), areaGroups } },
       '/api/regions': { body: [] },
     })
   }
@@ -131,8 +136,12 @@ describe('WatchButton 추가·해제', () => {
     }
   }
 
+  function areaGroup(area: number, tradeCount: number): Schemas['AreaGroupSummary'] {
+    return { areaGroup: area, exclusiveAreas: [area], tradeCount, bulkCount: 0, lastDealDate: null, lastDealAmount: null }
+  }
+
   async function renderReady() {
-    renderWithProviders(<WatchButton aptSeq={APT_SEQ} />, { route: ROUTE })
+    renderWithProviders(<WatchButton aptSeq={APT_SEQ} areaGroup={85} />, { route: ROUTE })
     await vi.waitFor(() => expect(button()).toBeEnabled())
   }
 
@@ -147,10 +156,52 @@ describe('WatchButton 추가·해제', () => {
     const puts = server.callsTo('PUT', ITEM)
     expect(puts).toHaveLength(1)
     expect(puts[0].headers.get('X-XSRF-TOKEN')).toBe('t')
+    // 보고 있던 면적만 보낸다. 금액은 어떤 것도 보내지 않는다 (ADR 013 ⑤)
+    expect(JSON.parse(puts[0].body)).toEqual({ areaGroup: 85 })
     expect(server.callsTo('DELETE', ITEM)).toHaveLength(0)
     expect(server.callsTo('GET', WATCHLIST)).toHaveLength(2)
     expect(button()).toBeEnabled()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('면적을 모르면(거래 없는 단지) 본문 없이 보낸다', async () => {
+    const server = setupServer()
+    renderWithProviders(<WatchButton aptSeq={APT_SEQ} areaGroup={null} />, { route: ROUTE })
+    await vi.waitFor(() => expect(button()).toBeEnabled())
+
+    await userEvent.click(button())
+
+    await vi.waitFor(() => expect(button()).toHaveAttribute('aria-pressed', 'true'))
+    expect(server.callsTo('PUT', ITEM)[0].body).toBe('')
+  })
+
+  it.each([
+    ['주소의 면적', '?area=60', 60],
+    ['주소에 면적이 없으면 처음 보여주는(거래 수 최다) 면적', '', 85],
+    ['단지에 없는 면적이면 보정된 면적', '?area=999', 85],
+  ])('단지 상세에서 추가하면 보고 있는 면적을 보낸다: %s', async (_, search, expected) => {
+    const server = setupServer({ areaGroups: [areaGroup(60, 10), areaGroup(85, 20)] })
+    renderWithProviders(<AppRoutes />, { route: `/complexes/${APT_SEQ}${search}` })
+    const main = within(screen.getByRole('main'))
+    const watch = () => main.getByRole('button', { name: '관심단지' })
+    await vi.waitFor(() => expect(watch()).toBeEnabled())
+
+    await userEvent.click(watch())
+
+    await vi.waitFor(() => expect(server.callsTo('PUT', ITEM)).toHaveLength(1))
+    expect(JSON.parse(server.callsTo('PUT', ITEM)[0].body)).toEqual({ areaGroup: expected })
+  })
+
+  it('거래가 없는 단지는 주소에 면적이 있어도 면적을 보내지 않는다 (서버가 404로 거부하므로)', async () => {
+    const server = setupServer()
+    renderWithProviders(<AppRoutes />, { route: `/complexes/${APT_SEQ}?area=85` })
+    const watch = () => within(screen.getByRole('main')).getByRole('button', { name: '관심단지' })
+    await vi.waitFor(() => expect(watch()).toBeEnabled())
+
+    await userEvent.click(watch())
+
+    await vi.waitFor(() => expect(server.callsTo('PUT', ITEM)).toHaveLength(1))
+    expect(server.callsTo('PUT', ITEM)[0].body).toBe('')
   })
 
   it('추가한 뒤 관심단지 화면으로 가면 목록에 보인다', async () => {

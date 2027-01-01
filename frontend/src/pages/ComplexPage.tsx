@@ -50,7 +50,7 @@ export function ComplexPage() {
 
   return (
     <div className="space-y-4">
-      <ComplexHeader complex={detail.data} />
+      <ComplexHeader complex={detail.data} areaGroup={area} />
       {detail.data.bulkDominant && <BulkDominantNotice ratio={detail.data.bulkRatio} />}
       {detail.data.areaGroups.length === 0 ? (
         <EmptyState title="아직 거래 기록이 없어요" />
@@ -133,13 +133,13 @@ function TradeSection({ aptSeq, area, page, searchFor }: TradeSectionProps) {
   )
 }
 
-function ComplexHeader({ complex }: { complex: Schemas['ComplexDetail'] }) {
+function ComplexHeader({ complex, areaGroup }: { complex: Schemas['ComplexDetail']; areaGroup: number | null }) {
   const location = [complex.sggName, complex.umdName].filter(Boolean).join(' ')
   return (
     <header className="space-y-1">
       <div className="flex items-start justify-between gap-3">
         <h1 className="min-w-0 text-2xl font-bold text-slate-900">{complex.name}</h1>
-        <WatchButton aptSeq={complex.aptSeq} />
+        <WatchButton aptSeq={complex.aptSeq} areaGroup={areaGroup} />
       </div>
       <p className="text-sm text-slate-600">
         {location}
