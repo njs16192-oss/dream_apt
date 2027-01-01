@@ -114,7 +114,12 @@ export function ExplorePage() {
 
       {/* min-h: 모드가 바뀌어 반경 버튼이 없어져도 지도가 위아래로 움직이지 않게 */}
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-bold">{title}</h1>
+        <div>
+          <h1 className="text-xl font-bold">{title}</h1>
+          {!isSearch && (
+            <p className="mt-0.5 text-sm text-slate-500">지도를 클릭하면 그 위치를 중심으로 주변 단지를 찾아요</p>
+          )}
+        </div>
         {!isSearch && (
           <RadiusSelector
             value={radius}
@@ -144,11 +149,6 @@ export function ExplorePage() {
           </Suspense>
         </ErrorBoundary>
       </div>
-      <p className="text-xs text-slate-500">
-        {isSearch ? '지도를 누르면 그 위치 주변의 단지를 찾아요.' : '지도를 누르면 그 위치를 중심으로 다시 찾아요.'} 위치는 단지
-        주출입구 기준이에요.
-      </p>
-
       {explore.mode === 'search' ? (
         <SearchResultList
           query={search}
@@ -157,16 +157,7 @@ export function ExplorePage() {
           onShowNearby={showNearbyFromList}
         />
       ) : (
-        <>
-          {!explore.hasCenter && (
-            <p className="text-sm font-medium text-slate-700">
-              {selectedRegion
-                ? `${selectedRegion.sggName}에서 찾을 단지 이름이나 동을 입력하세요`
-                : '단지 이름이나 동으로 검색하세요'}
-            </p>
-          )}
-          <NearbyList query={nearby} radius={radius} />
-        </>
+        <NearbyList query={nearby} radius={radius} />
       )}
     </div>
   )

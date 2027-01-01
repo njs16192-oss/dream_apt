@@ -22,7 +22,7 @@ export function SearchBox({ input, onInputChange, sggCd, onRegionChange }: Props
         value={input}
         onChange={(event) => onInputChange(event.target.value)}
         maxLength={50}
-        placeholder="단지명 또는 동 (예: 헬리오시티, 가락동)"
+        placeholder="단지명 또는 동을 입력하세요 (예: 헬리오시티 또는 가락동)"
         autoComplete="off"
         enterKeyHint="search"
         className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"

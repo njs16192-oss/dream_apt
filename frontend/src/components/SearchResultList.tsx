@@ -32,7 +32,6 @@ export function SearchResultList({ query, term, regionName, onShowNearby }: Prop
   }
   return (
     <section aria-label="검색 결과" className={query.isPlaceholderData ? 'opacity-50 transition-opacity' : undefined}>
-      <p className="mb-2 text-xs text-slate-500">최근 12개월 거래 수는 일괄 거래(같은 단지·같은 날 10건 이상)를 뺀 수예요.</p>
       <ul className="space-y-2">
         {query.data.map((item) => (
           <li key={item.aptSeq}>

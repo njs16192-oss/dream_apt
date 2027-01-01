@@ -99,11 +99,10 @@ const location = () => screen.getByTestId('location').textContent
 const radiusButton = (name: string) => within(screen.getByRole('group', { name: '반경' })).getByRole('button', { name })
 
 describe('ExplorePage 검색', () => {
-  it('입력 전에는 주변 단지와 검색 안내를 보여주고 검색 요청을 하지 않는다', async () => {
+  it('입력 전에는 주변 단지를 보여주고 검색 요청을 하지 않는다', async () => {
     const server = setup()
     renderWithProviders(<ExplorePage />)
 
-    expect(screen.getByText('단지 이름이나 동으로 검색하세요')).toBeInTheDocument()
     await wait(400)
     expect(server.to(SEARCH)).toHaveLength(0)
   })
@@ -133,10 +132,9 @@ describe('ExplorePage 검색', () => {
     const second = screen.getByText('헬리오 2차').closest('a')!
     expect(within(second).getByText('송파구')).toBeInTheDocument()
     expect(within(second).queryByText(/준공/)).not.toBeInTheDocument()
-    expect(screen.getByText(/일괄 거래.*를 뺀 수/)).toBeInTheDocument()
   })
 
-  it('자모만 입력한 상태(한글 조합 중)로 멈추면 요청하지 않고 안내를 유지한다', async () => {
+  it('자모만 입력한 상태(한글 조합 중)로 멈추면 요청하지 않는다', async () => {
     const server = setup()
     renderWithProviders(<ExplorePage />)
 
@@ -144,7 +142,6 @@ describe('ExplorePage 검색', () => {
     await wait(400)
 
     expect(server.to(SEARCH)).toHaveLength(0)
-    expect(screen.getByText('단지 이름이나 동으로 검색하세요')).toBeInTheDocument()
     expect(screen.queryByText(/검색 결과가 없어요/)).not.toBeInTheDocument()
   })
 
@@ -260,7 +257,7 @@ describe('ExplorePage 검색', () => {
     expect(searchBox()).toHaveValue('헬리오시티')
   })
 
-  it('입력을 지우면 이전 결과 대신 바로 안내를 보여준다', async () => {
+  it('입력을 지우면 이전 결과를 바로 없앤다', async () => {
     setup({ 헬리오: [complex()] })
     renderWithProviders(<ExplorePage />, { route: '/?q=헬리오' })
     expect(await screen.findByText('헬리오시티')).toBeInTheDocument()
@@ -268,7 +265,6 @@ describe('ExplorePage 검색', () => {
     await userEvent.clear(searchBox())
 
     expect(screen.queryByText('헬리오시티')).not.toBeInTheDocument()
-    expect(screen.getByText('단지 이름이나 동으로 검색하세요')).toBeInTheDocument()
   })
 
   it('앞뒤 공백만 다른 검색어는 같은 캐시를 써서 다시 요청하지 않는다', async () => {
@@ -382,24 +378,20 @@ describe('ExplorePage 주변', () => {
       radius: '1000',
       limit: '300',
     })
-    expect(screen.getByText('단지 이름이나 동으로 검색하세요')).toBeInTheDocument()
   })
 
-  it('주소에 중심이 있으면 검색 안내를 보여주지 않는다', async () => {
-    mockApi({ [NEARBY]: nearby([]) })
-    renderPage()
+  it('제목 밑에 지도 클릭 안내를 보여주고, 지도 아래 옛 안내 문구는 없다', async () => {
+    setup()
+    const { unmount } = renderPage(['/'])
 
+    expect(screen.getByText('지도를 클릭하면 그 위치를 중심으로 주변 단지를 찾아요')).toBeInTheDocument()
     expect(await screen.findByText('반경 안에 단지가 없어요')).toBeInTheDocument()
-    expect(screen.queryByText('단지 이름이나 동으로 검색하세요')).not.toBeInTheDocument()
-  })
+    expect(screen.queryByText(/지도를 누르면|주출입구|검색하세요/)).not.toBeInTheDocument()
+    unmount()
 
-  it('구만 고르고 들어오면(구 거래량 화면의 링크) 그 구에서 검색하라고 안내한다', async () => {
-    const server = setup()
     renderPage(['/?sggCd=11710'])
-
-    expect(await screen.findByText('송파구에서 찾을 단지 이름이나 동을 입력하세요')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '송파구 거래량 보기 →' })).toBeInTheDocument()
-    expect(server.to(SEARCH)).toHaveLength(0)
+    expect(await screen.findByRole('link', { name: '송파구 거래량 보기 →' })).toBeInTheDocument()
+    expect(screen.queryByText(/찾을 단지 이름/)).not.toBeInTheDocument()
   })
 
   it('가까운 순 목록을 거리·위치·최근 거래 수와 함께 보여주고 단지 상세로 링크한다', async () => {
@@ -413,6 +405,7 @@ describe('ExplorePage 주변', () => {
     expect(links[1]).toHaveTextContent('가락삼익')
     expect(links[1]).toHaveTextContent('1.3km · 송파구 가락동 · 2018년 준공')
     expect(links[1]).toHaveTextContent('152건')
+    expect(within(list).getByText(/일괄 거래.*를 뺀 수/)).toBeInTheDocument()
     expect(document.title).toBe('주변 단지 · Dream APT')
   })
 
