@@ -59,6 +59,17 @@ export function parseSimulatorParams(params: URLSearchParams): SimulatorState {
 }
 
 /**
+ * 집을 바꾼 쿼리. 직접 입력한 그 집의 가격은 지운다: 바꾸기 전 집의 가격이라 그대로 두면 틀린 금액으로 계산한다.
+ * 현금·대출 등 나머지는 그대로 둔다.
+ */
+export function withHome(params: URLSearchParams, side: 'from' | 'to', home: SimulatorHome): URLSearchParams {
+  const updated = new URLSearchParams(params)
+  updated.set(side, homeParam(home))
+  updated.delete(`${side}Price`)
+  return updated
+}
+
+/**
  * 공유 버튼이 복사할 주소의 경로와 쿼리 ("/simulator?from=…&to=…").
  * params는 지금 주소의 쿼리라 현금·대출이 들어 있을 수 있다.
  * 지울 값이 아니라 **넣을 값만** 고른다: from, to, fromPrice, toPrice. 그래야 개인 금액이 새로 생겨도 새지 않는다 (ADR 013 ⑤).

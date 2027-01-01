@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { homeParam, parseSimulatorParams, sharePath } from './simulatorParams'
+import { homeParam, parseSimulatorParams, sharePath, withHome } from './simulatorParams'
 
 const parse = (search: string) => parseSimulatorParams(new URLSearchParams(search))
 const EMPTY = { from: null, to: null, fromPrice: null, toPrice: null, fromLoan: null, cash: null, loan: null }
@@ -74,6 +74,29 @@ describe('parseSimulatorParams', () => {
 
   it('잘못된 값이 있어도 나머지는 읽는다', () => {
     expect(parse(`${HOMES}&cash=abc&loan=40000`)).toEqual({ ...EMPTY, from: HELIO, to: PARKRIO, loan: 40000 })
+  })
+})
+
+describe('withHome', () => {
+  it('집을 바꾸면 그 집의 가격만 지우고 나머지는 그대로 둔다', () => {
+    const params = new URLSearchParams(`${HOMES}&fromPrice=230000&toPrice=295000&fromLoan=30000&cash=20000`)
+
+    expect(Object.fromEntries(withHome(params, 'from', { aptSeq: '11680-1', areaGroup: null }))).toEqual({
+      from: '11680-1',
+      to: '11710-6346:85',
+      toPrice: '295000',
+      fromLoan: '30000',
+      cash: '20000',
+    })
+    expect(Object.fromEntries(withHome(params, 'to', HELIO))).toEqual({
+      from: '11710-8865:60',
+      to: '11710-8865:60',
+      fromPrice: '230000',
+      fromLoan: '30000',
+      cash: '20000',
+    })
+    // 받은 쿼리는 바꾸지 않는다
+    expect(params.get('fromPrice')).toBe('230000')
   })
 })
 

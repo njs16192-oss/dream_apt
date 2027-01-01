@@ -49,6 +49,12 @@ describe('AppRoutes', () => {
     expect(server.to('/api/regions/11710/monthly')).toHaveLength(1)
   })
 
+  it('/simulator 는 갈아타기 시뮬레이터를 보여준다', () => {
+    renderWithProviders(<AppRoutes />, { route: '/simulator' })
+
+    expect(screen.getByRole('heading', { name: '갈아타기 시뮬레이터' })).toBeInTheDocument()
+  })
+
   it('없는 경로는 404 안내를 보여준다', () => {
     renderWithProviders(<AppRoutes />, { route: '/no/such/page' })
 
