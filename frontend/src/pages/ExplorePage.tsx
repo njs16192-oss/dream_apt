@@ -9,9 +9,11 @@ import { NearbyList } from '../components/NearbyList'
 import { RadiusSelector } from '../components/RadiusSelector'
 import { SearchBox } from '../components/SearchBox'
 import { SearchResultList } from '../components/SearchResultList'
+import { DISTRICT_CENTERS } from '../lib/districtCenters'
 import { parseExploreParams } from '../lib/exploreParams'
 import { formatDistance } from '../lib/format'
-import { isInServiceArea, mapSearchParams, parseMapParams, type MapState } from '../lib/mapParams'
+import { isInServiceArea, mapSearchParams, type MapState } from '../lib/mapParams'
+import { searchTerm } from '../lib/searchTerm'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useSearchInput } from '../lib/useSearchInput'
 
@@ -29,16 +31,14 @@ const NO_ITEMS: readonly MapItem[] = []
 export function ExplorePage() {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
-  const explore = parseExploreParams(params)
-  const isSearch = explore.mode === 'search'
-  const term = isSearch ? explore.term : ''
-  // 검색 모드에서도 읽는다. "주변 보기"를 누르면 보던 반경을 이어서 쓴다
-  const { lat, lng, radius } = parseMapParams(params)
-  const sggCd = params.get('sggCd') || null
+  // 중심·반경은 검색 모드에서도 읽는다. "주변 보기"를 누르면 보던 반경을 이어서 쓴다
+  const { q, sggCd, lat, lng, radius, hasCenter } = parseExploreParams(params)
+  const term = searchTerm(q) ?? ''
+  const isSearch = term !== ''
   const title = isSearch ? '단지 검색' : '주변 단지'
   useDocumentTitle(title)
 
-  const { input, changeInput, discardInput } = useSearchInput(params.get('q') ?? '', setParams)
+  const { input, changeInput, discardInput } = useSearchInput(q, setParams)
   const regions = useQuery(regionsQuery)
   const selectedRegion = regions.data?.find((region) => region.sggCd === sggCd)
 
@@ -87,12 +87,18 @@ export function ExplorePage() {
 
   const select = useCallback((aptSeq: string) => navigate(`/complexes/${encodeURIComponent(aptSeq)}`), [navigate])
 
+  /**
+   * 구를 고르면 검색 범위를 좁히고 지도도 그 구 중심으로 옮긴다. 전체 구로 돌리면 지도는 보던 곳에 둔다.
+   * 주소에 중심이 없었으면(/?sggCd=11500) 구 중심을 보던 것이라, sggCd만 지우면 서울시청으로 튄다. 그때는 보던 중심을 적는다
+   */
   function changeRegion(value: string) {
+    const center = value ? DISTRICT_CENTERS.get(value) : hasCenter ? undefined : { lat, lng }
     setParams(
       (prev) => {
         const updated = new URLSearchParams(prev)
         if (value) updated.set('sggCd', value)
         else updated.delete('sggCd')
+        if (center) for (const [key, param] of mapSearchParams({ ...center, radius })) updated.set(key, param)
         return updated
       },
       { replace: true },
@@ -149,10 +155,10 @@ export function ExplorePage() {
           </Suspense>
         </ErrorBoundary>
       </div>
-      {explore.mode === 'search' ? (
+      {isSearch ? (
         <SearchResultList
           query={search}
-          term={explore.term}
+          term={term}
           regionName={selectedRegion?.sggName}
           onShowNearby={showNearbyFromList}
         />

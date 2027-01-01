@@ -23,13 +23,16 @@ export function roundCoord(value: number): number {
 }
 
 /**
- * ?lat=&lng=&r= 를 읽는다. 위경도는 둘 다 범위 안의 숫자여야 쓰고, 아니면 둘 다 기본 중심.
+ * ?lat=&lng=&r= 를 읽는다. 위경도는 둘 다 범위 안의 숫자여야 쓰고, 아니면 둘 다 fallback.
  * 반경은 선택지 중 하나가 아니면 기본 반경.
  */
-export function parseMapParams(params: URLSearchParams): MapState {
+export function parseMapParams(
+  params: URLSearchParams,
+  fallback: { lat: number; lng: number } = DEFAULT_CENTER,
+): MapState {
   const lat = parseCoord(params.get('lat'), LAT_RANGE)
   const lng = parseCoord(params.get('lng'), LNG_RANGE)
-  const center = lat !== null && lng !== null ? { lat, lng } : DEFAULT_CENTER
+  const center = lat !== null && lng !== null ? { lat, lng } : fallback
   const r = Number(params.get('r'))
   const radius = RADII.find((value) => value === r) ?? DEFAULT_RADIUS
   return { lat: roundCoord(center.lat), lng: roundCoord(center.lng), radius }

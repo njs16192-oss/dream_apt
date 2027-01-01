@@ -519,6 +519,95 @@ describe('ExplorePage 주변', () => {
   })
 })
 
+describe('ExplorePage 구 선택', () => {
+  const GANGSEO = { lat: 37.549236, lng: 126.843129 }
+
+  function setupRegions() {
+    return mockApi({
+      // API처럼 구 코드순
+      '/api/regions': {
+        body: [
+          ['11110', '종로구'],
+          ['11500', '강서구'],
+          ['11680', '강남구'],
+          ['11710', '송파구'],
+        ].map(([sggCd, sggName]) => ({ sggCd, sidoName: '서울특별시', sggName })),
+      },
+      [NEARBY]: nearby([]),
+      '/api/complexes': { body: [] },
+    })
+  }
+
+  it('서울시는 고칠 수 없는 칸이고, 구는 가나다순이다', async () => {
+    setupRegions()
+    renderPage(['/'])
+    await waitFor(() => expect(regionSelect()).toBeEnabled())
+
+    expect(within(regionSelect()).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      '전체 구',
+      '강남구',
+      '강서구',
+      '송파구',
+      '종로구',
+    ])
+    expect(screen.getByText('서울시').tagName).toBe('SPAN')
+  })
+
+  it('구만 있는 주소(구 거래량 화면의 링크)는 그 구 중심을 보여주고, 주소는 고치지 않는다', async () => {
+    const server = setupRegions()
+    renderPage(['/?sggCd=11500'])
+
+    await screen.findByText('반경 안에 단지가 없어요')
+    expect(mapProps().area).toEqual({ center: GANGSEO, radius: 1000 })
+    expect(server.to(NEARBY)).toHaveLength(1)
+    expect(server.to(NEARBY)[0].searchParams.get('lat')).toBe('37.549236')
+    expect(location()).toBe('/?sggCd=11500')
+  })
+
+  it('주소에 위경도가 있으면 구 중심보다 먼저다', async () => {
+    setupRegions()
+    renderPage(['/?sggCd=11500&lat=37.51&lng=127.01&r=2000'])
+
+    await screen.findByText('반경 안에 단지가 없어요')
+    expect(mapProps().area).toEqual({ center: { lat: 37.51, lng: 127.01 }, radius: 2000 })
+  })
+
+  it('구를 바꾸면 보던 반경 그대로 그 구 중심으로 옮긴다 (replace)', async () => {
+    setupRegions()
+    renderPage(['/start', '/?lat=37.51&lng=127.01&r=2000'])
+    await waitFor(() => expect(regionSelect()).toBeEnabled())
+
+    await userEvent.selectOptions(regionSelect(), '강서구')
+
+    expect(Object.fromEntries(urlParams())).toEqual({ sggCd: '11500', lat: '37.549236', lng: '126.843129', r: '2000' })
+    await waitFor(() => expect(mapProps().area).toEqual({ center: GANGSEO, radius: 2000 }))
+    await userEvent.click(screen.getByTestId('history-back'))
+    expect(location()).toBe('/start')
+  })
+
+  it('전체 구로 돌리면 sggCd만 지우고 지도는 그대로 둔다', async () => {
+    setupRegions()
+    renderPage(['/?sggCd=11500&lat=37.51&lng=127.01&r=2000'])
+    await waitFor(() => expect(regionSelect()).toBeEnabled())
+
+    await userEvent.selectOptions(regionSelect(), '전체 구')
+
+    expect(location()).toBe('/?lat=37.51&lng=127.01&r=2000')
+  })
+
+  it('위경도 없이 구 중심을 보다가 전체 구로 돌려도 서울시청으로 튀지 않는다', async () => {
+    const server = setupRegions()
+    renderPage(['/?sggCd=11500'])
+    await waitFor(() => expect(regionSelect()).toBeEnabled())
+
+    await userEvent.selectOptions(regionSelect(), '전체 구')
+
+    expect(location()).toBe('/?lat=37.549236&lng=126.843129&r=1000')
+    expect(mapProps().area).toEqual({ center: GANGSEO, radius: 1000 })
+    expect(server.to(NEARBY)).toHaveLength(1)
+  })
+})
+
 describe('ExplorePage 모드 전환', () => {
   const NO_COORD = complex({ aptSeq: '11710-9', name: '좌표 없는 단지', lat: null, lng: null })
   const SEARCH_URL = '/?q=헬리오&sggCd=11710&lat=37.51&lng=127.01&r=2000'
