@@ -99,9 +99,44 @@ function estimateRoute({ from = price(230000), to = price(295000), cost = {} }: 
   }
 }
 
-function setup(route: string, estimate: (url: URL) => MockResponse | Promise<MockResponse> = estimateRoute()) {
+const GAP = '/api/simulator/gap'
+
+/** [분기, 지금 집 중앙값, 목표 집 중앙값, 집계 중] */
+type Quarter = [string, number | null, number | null, boolean?]
+
+function gapBody(quarters: Quarter[]): Schemas['PriceGap'] {
+  return {
+    baseDate: '2026-10-25',
+    provisionalFrom: '2026-09',
+    from: { aptSeq: '11710-8865', name: '헬리오시티', areaGroup: 60 },
+    to: { aptSeq: '11710-6346', name: '파크리오', areaGroup: 85 },
+    quarters: quarters.map(([startMonth, fromMedian, toMedian, provisional = false]) => ({
+      startMonth,
+      fromMedian,
+      fromCount: fromMedian === null ? 0 : 5,
+      toMedian,
+      toCount: toMedian === null ? 0 : 7,
+      gap: fromMedian === null || toMedian === null ? null : toMedian - fromMedian,
+      provisional,
+    })),
+  }
+}
+
+const QUARTERS: Quarter[] = [
+  ['2021-01', 150000, 140000],
+  ['2024-01', 200000, 195000],
+  ['2026-04', 220000, null],
+  ['2026-07', 230000, 295000, true],
+]
+
+function setup(
+  route: string,
+  estimate: (url: URL) => MockResponse | Promise<MockResponse> = estimateRoute(),
+  gap: MockResponse = { body: gapBody(QUARTERS) },
+) {
   const server = mockApi({
     [ESTIMATE]: estimate,
+    [GAP]: gap,
     '/api/complexes/11710-8865': { body: HELIO },
     '/api/complexes/11710-6346': { body: PARKRIO },
     '/api/complexes/11710-1': { body: detail('11710-1', '거래 없는 단지', []) },
@@ -498,5 +533,90 @@ describe('SimulatorPage 공유', () => {
     await userEvent.type(await field('목표 집 가격'), '300000{Enter}')
 
     expect(screen.queryByText(/복사했어요/)).not.toBeInTheDocument()
+  })
+})
+
+describe('SimulatorPage 가격 차이 추이', () => {
+  // jsdom에는 크기가 없어 차트는 그려지지 않는다. 같은 값을 쓰는 표로 확인한다
+  const findSection = async () => within(await screen.findByRole('region', { name: '가격 차이 추이' }))
+  const tableRows = async () => {
+    const table = await (await findSection()).findByRole('table', { hidden: true })
+    return within(table)
+      .getAllByRole('row', { hidden: true })
+      .slice(1)
+      .map((tr) => [...tr.children].map((cell) => cell.textContent))
+  }
+  const LATEST = [
+    ['26.3분기집계 중', '23억5건', '29억 5,000만7건', '+6억 5,000만'],
+    ['26.2분기', '22억5건', '거래 없음', '–'],
+  ]
+
+  it('기본 3년의 차이를 최신순 표로 보여주고, 빈 분기는 줄을 두지 않는다', async () => {
+    const server = setup(`/simulator?${HOMES}`)
+    const section = await findSection()
+
+    expect(await tableRows()).toEqual([...LATEST, ['24.1분기', '20억5건', '19억 5,000만7건', '−5,000만']])
+    expect(server.to(GAP).map((url) => Object.fromEntries(url.searchParams))).toEqual([HOME_QUERY])
+    expect(section.getByText('지금 집: 헬리오시티 60㎡')).toBeInTheDocument()
+    expect(section.getByText('목표 집: 파크리오 85㎡')).toBeInTheDocument()
+  })
+
+  it('기간을 바꿔도 다시 요청하지 않고, 금액은 주소에 남는다', async () => {
+    const server = setup(`/simulator?${HOMES}&cash=20000`)
+    const section = await findSection()
+    await tableRows()
+
+    await userEvent.click(section.getByRole('button', { name: '1년' }))
+    expect(await tableRows()).toEqual(LATEST)
+    expect(query()).toEqual({ ...HOME_QUERY, cash: '20000', period: '1y' })
+
+    await userEvent.click(section.getByRole('button', { name: '전체' }))
+    expect(await tableRows()).toHaveLength(4)
+    expect(server.to(GAP)).toHaveLength(1)
+  })
+
+  it('금액을 바꿔도 추이는 다시 요청하지 않는다', async () => {
+    const server = setup(`/simulator?${HOMES}`)
+    await tableRows()
+
+    await userEvent.type(await field('내 현금'), '20000{Enter}')
+
+    await waitFor(() => expect(server.to(ESTIMATE)).toHaveLength(2))
+    expect(server.to(GAP)).toHaveLength(1)
+  })
+
+  it('기간은 1년·3년·전체이고, 주소의 5년은 기본(3년)으로 본다', async () => {
+    setup(`/simulator?${HOMES}&period=5y`)
+    const section = await findSection()
+
+    expect(await tableRows()).toHaveLength(3)
+    const buttons = within(section.getByRole('group', { name: '기간' })).getAllByRole('button')
+    expect(buttons.map((button) => button.textContent)).toEqual(['1년', '3년', '전체'])
+    expect(section.getByRole('button', { name: '3년' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('두 집 모두 거래가 있는 분기가 없으면 차이 대신 알린다', async () => {
+    setup(`/simulator?${HOMES}`, undefined, { body: gapBody([['2026-01', 210000, null], ['2026-04', null, 290000]]) })
+    const section = await findSection()
+
+    expect(await section.findByText('두 집 모두 거래가 있는 분기가 없어요')).toBeInTheDocument()
+    expect(await tableRows()).toHaveLength(2)
+  })
+
+  it('기간 안에 거래가 없으면 기간을 늘려 보라고 한다', async () => {
+    setup(`/simulator?${HOMES}`, undefined, { body: gapBody([['2021-01', 150000, 140000]]) })
+    const section = await findSection()
+
+    expect(await section.findByText('이 기간에는 거래가 없어요')).toBeInTheDocument()
+    await userEvent.click(section.getByRole('button', { name: '전체' }))
+    expect(await tableRows()).toHaveLength(1)
+  })
+
+  it('추이를 못 불러와도 필요한 돈은 보여준다', async () => {
+    setup(`/simulator?${HOMES}`, undefined, { status: 500, body: { status: 500 } })
+    const section = await findSection()
+
+    expect(await section.findByText('데이터를 불러오지 못했어요')).toBeInTheDocument()
+    expect(await screen.findByText('7억 8,410만 부족해요')).toBeInTheDocument()
   })
 })

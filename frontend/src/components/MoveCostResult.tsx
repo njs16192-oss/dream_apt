@@ -1,6 +1,6 @@
 import type { Schemas } from '../api/client'
 import type { MoveAmounts } from '../api/queries'
-import { formatDate, formatManwon } from '../lib/format'
+import { formatDate, formatManwon, formatSignedManwon } from '../lib/format'
 
 type Props = {
   estimate: Schemas['MoveEstimate']
@@ -71,14 +71,10 @@ function headline(requiredAmount: number): string {
 /** 더하는 금액은 +, 빼는 금액은 −. 입력하지 않은 금액(null)은 줄을 두지 않고, 0을 입력했으면 0으로 보여 준다 */
 function Row({ label, amount }: { label: string; amount: number | null }) {
   if (amount === null) return null
-  const sign = amount > 0 ? '+' : amount < 0 ? '−' : ''
   return (
     <div className="flex justify-between gap-3 py-2">
       <dt className="text-slate-600">{label}</dt>
-      <dd className="font-medium text-slate-900 tabular-nums">
-        {sign}
-        {formatManwon(Math.abs(amount))}
-      </dd>
+      <dd className="font-medium text-slate-900 tabular-nums">{formatSignedManwon(amount)}</dd>
     </div>
   )
 }

@@ -54,9 +54,10 @@ export function isolatedMonths(
 const eok = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 })
 const man = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 })
 
-/** 가격 y축 눈금 (만원). 245000 → "24.5억", 90000 → "9억", 9000 → "9,000만" */
+/** 가격 y축 눈금 (만원). 245000 → "24.5억", 90000 → "9억", 9000 → "9,000만", -15000 → "-1.5억", 0 → "0" */
 export function formatEokAxis(manwon: number): string {
-  return manwon >= 10000 ? `${eok.format(manwon / 10000)}억` : `${man.format(manwon)}만`
+  if (manwon === 0) return '0'
+  return Math.abs(manwon) >= 10000 ? `${eok.format(manwon / 10000)}억` : `${man.format(manwon)}만`
 }
 
 /**
