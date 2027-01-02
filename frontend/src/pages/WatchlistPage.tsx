@@ -1,74 +1,73 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import type { Schemas } from '../api/client'
-import { WATCHLIST_MAX, watchlistQuery } from '../api/queries'
+import { targetsQuery, WATCHLIST_MAX } from '../api/queries'
 import { EmptyState } from '../components/EmptyState'
 import { ErrorState } from '../components/ErrorState'
+import { HomeCard } from '../components/HomeCard'
 import { Loading } from '../components/Loading'
-import { formatDate } from '../lib/format'
+import { TargetRow } from '../components/TargetRow'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
-/** 내 관심단지 목록. 로그인 확인은 RequireLogin이 한다 (AppRoutes) */
+/** 내 집과 관심단지(목표 단지)의 가격 비교. 로그인 확인은 RequireLogin이 한다 (AppRoutes) */
 export function WatchlistPage() {
   useDocumentTitle('관심단지')
-  const watchlist = useQuery(watchlistQuery)
+  const query = useQuery(targetsQuery)
 
   let body
-  if (watchlist.isError) {
-    body = <ErrorState error={watchlist.error} onRetry={() => watchlist.refetch()} />
-  } else if (watchlist.data === undefined) {
-    body = <Loading />
-  } else if (watchlist.data.length === 0) {
+  if (query.data !== undefined) {
+    const { home, targets } = query.data
     body = (
-      <EmptyState title="관심단지가 없어요">
-        <p>단지 상세 화면에서 ☆ 버튼을 눌러 추가하세요.</p>
-        <Link to="/" className="mt-2 inline-block font-medium text-blue-700 underline-offset-2 hover:underline">
-          단지 검색으로 가기
-        </Link>
-      </EmptyState>
+      <>
+        {/* 저장 뒤 다시 받기에 실패해도 받아 둔 목록은 남긴다. 오류 화면으로 바꾸면 줄 안의 안내까지 사라진다 */}
+        {query.isError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          >
+            <p>최신 내용을 불러오지 못했어요. 아래는 이전에 받은 내용이에요.</p>
+            <button
+              type="button"
+              onClick={() => query.refetch()}
+              className="rounded-lg border border-red-300 bg-white px-3 py-1.5 font-medium hover:bg-red-100"
+            >
+              다시 시도
+            </button>
+          </div>
+        )}
+        <HomeCard home={home} />
+        {targets.length === 0 ? (
+          <EmptyState title="관심단지가 없어요">
+            <p>단지 상세 화면에서 ☆ 버튼을 눌러 추가하세요.</p>
+            <Link to="/" className="mt-2 inline-block font-medium text-blue-700 underline-offset-2 hover:underline">
+              단지 검색으로 가기
+            </Link>
+          </EmptyState>
+        ) : (
+          <ul aria-label="관심단지" className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+            {targets.map((target) => (
+              <TargetRow key={target.aptSeq} target={target} home={home} />
+            ))}
+          </ul>
+        )}
+      </>
     )
+  } else if (query.isError) {
+    body = <ErrorState error={query.error} onRetry={() => query.refetch()} />
   } else {
-    body = (
-      <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-        {watchlist.data.map((item) => (
-          <WatchlistRow key={item.aptSeq} item={item} />
-        ))}
-      </ul>
-    )
+    body = <Loading />
   }
 
   return (
     <div className="space-y-4">
       <div className="flex items-baseline justify-between gap-3">
         <h1 className="text-2xl font-bold text-slate-900">관심단지</h1>
-        {watchlist.data && (
+        {query.data && (
           <span className="text-sm text-slate-500 tabular-nums">
-            {watchlist.data.length} / {WATCHLIST_MAX}
+            {query.data.targets.length} / {WATCHLIST_MAX}
           </span>
         )}
       </div>
       {body}
     </div>
-  )
-}
-
-function WatchlistRow({ item }: { item: Schemas['WatchlistItem'] }) {
-  return (
-    <li className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3">
-      <div className="min-w-0">
-        <Link
-          to={`/complexes/${item.aptSeq}`}
-          className="font-medium text-slate-900 underline-offset-2 hover:underline"
-        >
-          {item.name}
-        </Link>
-        <span className="ml-2 text-sm text-slate-500">{item.sggName}</span>
-      </div>
-      <span className="text-sm text-slate-600">
-        {/* lastDealDate는 일괄 거래를 빼고 구한다. 일괄 거래만 있는 단지도 null이라 "거래 없음"이 아니라 "일반 거래 없음",
-            수집 범위가 2020년부터라 "2020년 이후" */}
-        {item.lastDealDate === null ? '2020년 이후 일반 거래 없음' : `최근 거래 ${formatDate(item.lastDealDate)}`}
-      </span>
-    </li>
   )
 }

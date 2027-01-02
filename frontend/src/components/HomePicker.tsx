@@ -1,27 +1,31 @@
 import type { UseQueryResult } from '@tanstack/react-query'
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import type { Schemas } from '../api/client'
-import { formatArea } from '../lib/format'
 import type { SimulatorHome } from '../lib/simulatorParams'
 import { useComplexSearch } from '../lib/useComplexSearch'
+import { AreaSelect } from './AreaSelect'
 import { ComplexCombobox } from './ComplexCombobox'
 import { ErrorState } from './ErrorState'
 import { Loading } from './Loading'
 
 type Props = {
-  /** "지금 집", "목표 집" */
+  /** "지금 집", "목표 집", "내 집" */
   title: string
   home: SimulatorHome | null
   /** home의 단지 상세. 면적 목록이 여기 있다 */
   detail: UseQueryResult<Schemas['ComplexDetail']>
   onChange: (home: SimulatorHome) => void
+  /** 제목 아래 안내 */
+  description?: string
+  /** 맨 아래에 둘 것 (저장 버튼 등) */
+  children?: ReactNode
 }
 
 /**
- * 비교할 집 하나 고르기: 단지 검색 + 면적 선택. 고른 값은 부모(URL)에 있다.
+ * 집 하나 고르기: 단지 검색 + 면적 선택. 고른 값은 부모에 있다 (시뮬레이터는 URL, 내 집 카드는 state).
  * 검색창은 고른 뒤에도 그대로 두어 언제든 다른 단지로 바꿀 수 있다.
  */
-export function HomePicker({ title, home, detail, onChange }: Props) {
+export function HomePicker({ title, home, detail, onChange, description, children }: Props) {
   const headingId = useId()
   const search = useComplexSearch('', null)
 
@@ -36,6 +40,7 @@ export function HomePicker({ title, home, detail, onChange }: Props) {
       <h2 id={headingId} className="font-semibold text-slate-900">
         {title}
       </h2>
+      {description && <p className="text-sm text-slate-600">{description}</p>}
       <ComplexCombobox
         search={search}
         onSelect={selectComplex}
@@ -43,12 +48,14 @@ export function HomePicker({ title, home, detail, onChange }: Props) {
         placeholder={home ? '다른 단지로 바꾸기' : '단지명 또는 동 (예: 헬리오시티)'}
       />
       {home && <SelectedHome title={title} home={home} detail={detail} onChange={onChange} />}
+      {children}
     </section>
   )
 }
 
-function SelectedHome({ title, home, detail, onChange }: Props & { home: SimulatorHome }) {
-  const areaId = useId()
+type SelectedHomeProps = Pick<Props, 'title' | 'detail' | 'onChange'> & { home: SimulatorHome }
+
+function SelectedHome({ title, home, detail, onChange }: SelectedHomeProps) {
   if (detail.isError) {
     return (
       <ErrorState
@@ -72,23 +79,12 @@ function SelectedHome({ title, home, detail, onChange }: Props & { home: Simulat
       {areaGroups.length === 0 ? (
         <p className="text-sm text-slate-600">거래 기록이 없어 비교할 수 없어요. 다른 단지를 골라 주세요.</p>
       ) : (
-        <div>
-          <label htmlFor={areaId} className="sr-only">
-            {title} 면적
-          </label>
-          <select
-            id={areaId}
-            value={home.areaGroup ?? ''}
-            onChange={(event) => onChange({ aptSeq: home.aptSeq, areaGroup: Number(event.target.value) })}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base"
-          >
-            {areaGroups.map((group) => (
-              <option key={group.areaGroup} value={group.areaGroup}>
-                {formatArea(group.areaGroup)} · 거래 {group.tradeCount.toLocaleString('ko-KR')}건
-              </option>
-            ))}
-          </select>
-        </div>
+        <AreaSelect
+          label={`${title} 면적`}
+          areaGroups={areaGroups}
+          value={home.areaGroup}
+          onChange={(areaGroup) => onChange({ aptSeq: home.aptSeq, areaGroup })}
+        />
       )}
     </div>
   )
