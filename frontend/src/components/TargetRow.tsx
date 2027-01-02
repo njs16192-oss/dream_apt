@@ -24,41 +24,47 @@ export function TargetRow({ target, home }: Props) {
 
   return (
     <li className="space-y-2 px-4 py-3 break-keep wrap-break-word">
-      <div>
-        <Link
-          to={`/complexes/${aptSeq}${areaGroup === null ? '' : `?area=${areaGroup}`}`}
-          className="font-medium text-slate-900 underline-offset-2 hover:underline"
-        >
-          {name}
-        </Link>
-        <span className="ml-2 text-sm text-slate-500">{sggName}</span>
-        {areaGroup !== null && <p className="text-sm text-slate-600">{formatArea(areaGroup)}</p>}
-      </div>
-      <Comparison target={target} home={home} sameHome={sameHome} />
-      {editing ? (
-        <AreaEditor target={target} onClose={() => setEditing(false)} />
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            aria-label={`${name} ${areaGroup === null ? '면적 고르기' : '면적 바꾸기'}`}
-            onClick={() => setEditing(true)}
-            className={SMALL_BUTTON}
-          >
-            {areaGroup === null ? '면적 고르기' : '면적 바꾸기'}
-          </button>
-          {/* 예상가가 없어도 시뮬레이터에서 가격을 직접 입력할 수 있다 */}
-          {home !== null && areaGroup !== null && !sameHome && (
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          {/* 최대 50줄이라 면적을 이름 줄에 붙여 줄 높이를 줄인다. 이름이 길면 통째로 다음 줄로 내려간다 */}
+          <div className="flex flex-wrap items-baseline gap-x-2">
             <Link
-              to={`/simulator?from=${homeParam(home)}&to=${homeParam({ aptSeq, areaGroup })}`}
-              aria-label={`${name} 시뮬레이터로 보기`}
+              to={`/complexes/${aptSeq}${areaGroup === null ? '' : `?area=${areaGroup}`}`}
+              className="font-medium text-slate-900 underline-offset-2 hover:underline"
+            >
+              {name}
+            </Link>
+            <span className="text-sm text-slate-500">
+              {sggName}
+              {areaGroup !== null && ` · ${formatArea(areaGroup)}`}
+            </span>
+          </div>
+          <Comparison target={target} home={home} sameHome={sameHome} />
+        </div>
+        {!editing && (
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <button
+              type="button"
+              aria-label={`${name} ${areaGroup === null ? '면적 고르기' : '면적 바꾸기'}`}
+              onClick={() => setEditing(true)}
               className={SMALL_BUTTON}
             >
-              시뮬레이터로 보기
-            </Link>
-          )}
-        </div>
-      )}
+              {areaGroup === null ? '면적 고르기' : '면적 바꾸기'}
+            </button>
+            {/* 예상가가 없어도 시뮬레이터에서 가격을 직접 입력할 수 있다 */}
+            {home !== null && areaGroup !== null && !sameHome && (
+              <Link
+                to={`/simulator?from=${homeParam(home)}&to=${homeParam({ aptSeq, areaGroup })}`}
+                aria-label={`${name} 시뮬레이터로 보기`}
+                className={SMALL_BUTTON}
+              >
+                시뮬레이터로 보기
+              </Link>
+            )}
+          </div>
+        )}
+      </div>
+      {editing && <AreaEditor target={target} onClose={() => setEditing(false)} />}
     </li>
   )
 }
