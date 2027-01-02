@@ -1,7 +1,6 @@
 package com.dreamapt.watchlist;
 
 import java.sql.Types;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -42,17 +41,12 @@ public class WatchlistRepository {
             )
             """;
 
-    // 최근 추가순. 최근 거래일은 LATERAL 안에서 apt_seq로 걸러 뷰의 윈도 계산이 그 단지에만 돌게 한다 (ComplexQueryRepository.SEARCH와 같은 방식).
-    // GROUP BY 없는 max()는 거래가 0건이어도 한 행(null)을 돌려주므로, 거래 없는 단지도 CROSS JOIN에서 빠지지 않는다
+    // 최근 추가순
     private static final String FIND_ALL = """
-            SELECT w.apt_seq, c.name, c.sgg_cd, r.sgg_nm, w.area_group, recent.last_deal_date, w.created_at
+            SELECT w.apt_seq, c.name, c.sgg_cd, r.sgg_nm, w.area_group, w.created_at
             FROM watchlist w
             JOIN apt_complex c ON c.apt_seq = w.apt_seq
             LEFT JOIN region r ON r.sgg_cd = c.sgg_cd
-            CROSS JOIN LATERAL (
-                SELECT max(v.deal_date) AS last_deal_date FROM valid_apt_trade v
-                WHERE v.apt_seq = w.apt_seq AND NOT v.is_bulk
-            ) recent
             WHERE w.member_id = :memberId
             ORDER BY w.created_at DESC, w.apt_seq
             """;
@@ -66,7 +60,6 @@ public class WatchlistRepository {
                 rs.getString("sgg_cd"),
                 rs.getString("sgg_nm"),
                 rs.getObject("area_group", Integer.class),
-                rs.getObject("last_deal_date", LocalDate.class),
                 rs.getObject("created_at", OffsetDateTime.class)));
     }
 

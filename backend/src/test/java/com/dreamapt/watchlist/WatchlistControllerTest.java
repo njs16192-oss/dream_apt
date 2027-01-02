@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -58,9 +57,9 @@ class WatchlistControllerTest {
     @Test
     void 목록은_로그인한_회원의_것을_준다() throws Exception {
         given(service.findAll(MEMBER_ID)).willReturn(List.of(
-                new WatchlistItem(HELIO, "헬리오시티", "11710", "송파구", 85, LocalDate.of(2026, 10, 12),
+                new WatchlistItem(HELIO, "헬리오시티", "11710", "송파구", 85,
                         OffsetDateTime.parse("2026-11-01T01:00:00Z")),
-                new WatchlistItem("11710-1", "파크리오", "11710", "송파구", null, null,
+                new WatchlistItem("11710-1", "파크리오", "11710", "송파구", null,
                         OffsetDateTime.parse("2026-10-31T01:00:00Z"))));
 
         String body = mockMvc.perform(get("/api/me/watchlist").with(loggedIn()))
@@ -69,9 +68,9 @@ class WatchlistControllerTest {
 
         assertThat(body).isEqualTo("""
                 [{"aptSeq":"11710-8865","name":"헬리오시티","sggCd":"11710","sggName":"송파구","areaGroup":85,\
-                "lastDealDate":"2026-10-12","addedAt":"2026-11-01T01:00:00Z"},\
+                "addedAt":"2026-11-01T01:00:00Z"},\
                 {"aptSeq":"11710-1","name":"파크리오","sggCd":"11710","sggName":"송파구","areaGroup":null,\
-                "lastDealDate":null,"addedAt":"2026-10-31T01:00:00Z"}]""");
+                "addedAt":"2026-10-31T01:00:00Z"}]""");
     }
 
     @Test

@@ -826,12 +826,6 @@ export interface components {
              */
             areaGroup: number | null;
             /**
-             * Format: date
-             * @description 가장 최근 유효 거래의 계약일. 일괄 거래 제외. 거래가 없으면 null
-             * @example 2026-10-12
-             */
-            lastDealDate: string | null;
-            /**
              * Format: date-time
              * @description 관심단지에 추가한 시각
              */
