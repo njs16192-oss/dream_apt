@@ -312,6 +312,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 집과 목표 단지들의 가격 비교
+         * @description 관심단지 전체를 한 번에 준다. 예상가는 시뮬레이터와 같다. 차이는 언제나 목표 집 − 내 집이고, 조회할 때마다 계산한다. 저장하지 않는다
+         */
+        get: operations["targets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/notifications": {
         parameters: {
             query?: never;
@@ -816,6 +836,95 @@ export interface components {
              * @description 관심단지에 추가한 시각
              */
             addedAt: string;
+        };
+        /** @description 내 집과 목표 단지들의 가격 비교 */
+        TargetComparison: {
+            /**
+             * Format: date
+             * @description 기준일 (서울 날짜)
+             * @example 2026-10-25
+             */
+            baseDate: string;
+            /**
+             * Format: yyyy-MM
+             * @description 이 달부터 집계 중
+             * @example 2026-09
+             */
+            provisionalFrom: string;
+            /** @description 내 집. 저장하지 않았으면 null이고, 이때 목표 단지의 차이도 모두 null */
+            home: components["schemas"]["TargetHome"] | null;
+            /** @description 목표 단지. 관심단지에 최근에 추가한 순서 */
+            targets: components["schemas"]["TargetItem"][];
+        };
+        /** @description 내 집과 예상가 */
+        TargetHome: {
+            /**
+             * @description 단지 ID
+             * @example 11710-8865
+             */
+            aptSeq: string;
+            /**
+             * @description 단지명
+             * @example 헬리오시티
+             */
+            name: string;
+            /**
+             * @description 시군구 이름
+             * @example 송파구
+             */
+            sggName: string;
+            /**
+             * Format: int32
+             * @description 면적 그룹 (전용면적을 반올림한 ㎡)
+             * @example 85
+             */
+            areaGroup: number;
+            /** @description 예상가. 시뮬레이터와 같은 값이다. 최근 12개월에 거래가 없으면 null */
+            estimate: components["schemas"]["PriceEstimate"] | null;
+        };
+        /** @description 목표 단지(관심단지) 하나와 내 집의 가격 비교. 차이는 언제나 목표 집 − 내 집이다 */
+        TargetItem: {
+            /**
+             * @description 단지 ID
+             * @example 11710-6266
+             */
+            aptSeq: string;
+            /**
+             * @description 단지명
+             * @example 파크리오
+             */
+            name: string;
+            /**
+             * @description 시군구 이름
+             * @example 송파구
+             */
+            sggName: string;
+            /**
+             * Format: int32
+             * @description 목표 면적 그룹 (전용면적을 반올림한 ㎡). 아직 고르지 않았으면 null
+             * @example 85
+             */
+            areaGroup: number | null;
+            /** @description 예상가. 시뮬레이터와 같은 값이다. 목표 면적이 없거나 최근 12개월에 거래가 없으면 null */
+            estimate: components["schemas"]["PriceEstimate"] | null;
+            /**
+             * Format: int32
+             * @description 지금 차이 = 목표 집 예상가 − 내 집 예상가. 단위: 만원. 양수면 목표 집이 더 비싸다. 내 집, 목표 면적, 예상가 중 하나라도 없으면 null
+             * @example 32000
+             */
+            gap: number | null;
+            /**
+             * Format: int32
+             * @description 1년 전 차이 = 1년 전 같은 6개월의 목표 집 중앙값 − 내 집 중앙값. 단위: 만원. 두 집의 최근 6개월과 1년 전 6개월 거래가 모두 3건 이상일 때만 있고, 아니면 null
+             * @example 27000
+             */
+            yearAgoGap: number | null;
+            /**
+             * Format: int32
+             * @description 지금 차이 − 1년 전 차이. 단위: 만원. 양수면 목표 집이 내 집에 비해 더 비싸졌고, 음수면 더 싸졌다. 차이의 크기가 커졌다는 뜻이 아니다 (−30000 → −10000도 양수). yearAgoGap이 null이면 null
+             * @example 5000
+             */
+            gapChange: number | null;
         };
         /** @description 신고가 알림. 2020년 이후 같은 단지·면적 그룹의 최고가를 넘은 거래 */
         NotificationItem: {
@@ -1793,6 +1902,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["WatchlistItem"][];
+                };
+            };
+        };
+    };
+    targets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["TargetComparison"];
                 };
             };
         };
