@@ -148,6 +148,15 @@ export const watchlistQuery = queryOptions({
   queryFn: () => api.GET('/api/me/watchlist').then(unwrap),
 })
 
+/**
+ * 내 집과 목표 단지(관심단지 전체)의 가격 비교. 시뮬레이터와 같은 예상가다 (ADR 013 ⑧).
+ * 키가 watchlistQuery 아래라서 ☆로 추가·해제하면 함께 무효화된다
+ */
+export const targetsQuery = queryOptions({
+  queryKey: [...watchlistQuery.queryKey, 'targets'],
+  queryFn: () => api.GET('/api/me/targets').then(unwrap),
+})
+
 /** 알림 한 페이지 건수 (서버 기본값과 같다) */
 export const NOTIFICATION_PAGE_SIZE = 20
 

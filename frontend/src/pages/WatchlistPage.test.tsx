@@ -9,6 +9,8 @@ vi.mock('../components/MapView', () => ({ MapView: () => <div data-testid="map" 
 
 const ME = { id: 1, email: 'user@example.com', role: 'USER' }
 const WATCHLIST = '/api/me/watchlist'
+const TARGETS = '/api/me/targets'
+const NO_HOME = { body: { baseDate: '2026-10-25', provisionalFrom: '2026-09', home: null, targets: [] } }
 
 function item(overrides: Partial<Schemas['WatchlistItem']> = {}): Schemas['WatchlistItem'] {
   return {
@@ -34,12 +36,14 @@ describe('WatchlistPage', () => {
     expect(await screen.findByRole('heading', { name: '로그인' })).toBeInTheDocument()
     expect(screen.getByTestId('location')).toHaveTextContent('/login?next=%2Fwatchlist')
     expect(server.to(WATCHLIST)).toHaveLength(0)
+    expect(server.to(TARGETS)).toHaveLength(0)
   })
 
   it('로그인 확인 중에는 목록을 묻지 않는다', async () => {
     let respond: (value: { body: unknown }) => void = () => {}
     const server = mockApi({
       'GET /api/me': () => new Promise((resolve) => (respond = resolve)),
+      [TARGETS]: NO_HOME,
       [WATCHLIST]: { body: [] },
     })
     renderWithProviders(<AppRoutes />, { route: '/watchlist' })
@@ -64,6 +68,7 @@ describe('WatchlistPage', () => {
   it('받은 순서대로 단지 링크·구 이름·최근 거래일을 보여준다', async () => {
     mockApi({
       'GET /api/me': { body: ME },
+      [TARGETS]: NO_HOME,
       [WATCHLIST]: {
         body: [
           item(),
@@ -85,7 +90,7 @@ describe('WatchlistPage', () => {
   })
 
   it('최근 일반 거래일이 없으면(거래 없음·일괄 거래만) "2020년 이후 일반 거래 없음"', async () => {
-    mockApi({ 'GET /api/me': { body: ME }, [WATCHLIST]: { body: [item({ lastDealDate: null })] } })
+    mockApi({ 'GET /api/me': { body: ME }, [TARGETS]: NO_HOME, [WATCHLIST]: { body: [item({ lastDealDate: null })] } })
     renderWithProviders(<AppRoutes />, { route: '/watchlist' })
 
     expect(await screen.findByText('2020년 이후 일반 거래 없음')).toBeInTheDocument()
@@ -93,7 +98,7 @@ describe('WatchlistPage', () => {
   })
 
   it('비었으면 추가하는 방법과 검색 링크', async () => {
-    mockApi({ 'GET /api/me': { body: ME }, [WATCHLIST]: { body: [] } })
+    mockApi({ 'GET /api/me': { body: ME }, [TARGETS]: NO_HOME, [WATCHLIST]: { body: [] } })
     renderWithProviders(<AppRoutes />, { route: '/watchlist' })
 
     expect(await screen.findByText('관심단지가 없어요')).toBeInTheDocument()
@@ -106,6 +111,7 @@ describe('WatchlistPage', () => {
     let fail = true
     mockApi({
       'GET /api/me': { body: ME },
+      [TARGETS]: NO_HOME,
       [WATCHLIST]: () => (fail ? { status: 500, body: { status: 500 } } : { body: [item()] }),
     })
     renderWithProviders(<AppRoutes />, { route: '/watchlist' })
@@ -120,6 +126,7 @@ describe('WatchlistPage', () => {
   it('목록이 401(세션 만료)이면 헤더가 로그아웃 상태가 되고 로그인 화면으로 간다', async () => {
     mockApi({
       'GET /api/me': { body: ME },
+      [TARGETS]: NO_HOME,
       [WATCHLIST]: { status: 401, body: { status: 401, detail: '로그인이 필요합니다' } },
     })
     renderWithProviders(<AppRoutes />, { route: '/watchlist' })
@@ -128,5 +135,21 @@ describe('WatchlistPage', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/login?next=%2Fwatchlist')
     expect(header().queryByText('user@example.com')).not.toBeInTheDocument()
     expect(header().queryByRole('link', { name: '관심단지' })).not.toBeInTheDocument()
+  })
+
+  it('내 집을 불러오지 못해도 목록은 보이고, 다시 시도할 수 있다', async () => {
+    let fail = true
+    mockApi({
+      'GET /api/me': { body: ME },
+      [WATCHLIST]: { body: [item()] },
+      [TARGETS]: () => (fail ? { status: 500, body: { status: 500 } } : NO_HOME),
+    })
+    renderWithProviders(<AppRoutes />, { route: '/watchlist' })
+
+    const retry = await main().findByRole('button', { name: '다시 시도' })
+    expect(await main().findByRole('link', { name: '헬리오시티' })).toBeInTheDocument()
+    fail = false
+    retry.click()
+    expect(await main().findByRole('region', { name: '내 집' })).toBeInTheDocument()
   })
 })

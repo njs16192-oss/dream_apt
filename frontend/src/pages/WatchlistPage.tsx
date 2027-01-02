@@ -1,17 +1,28 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import type { Schemas } from '../api/client'
-import { WATCHLIST_MAX, watchlistQuery } from '../api/queries'
+import { targetsQuery, WATCHLIST_MAX, watchlistQuery } from '../api/queries'
 import { EmptyState } from '../components/EmptyState'
 import { ErrorState } from '../components/ErrorState'
+import { HomeCard } from '../components/HomeCard'
 import { Loading } from '../components/Loading'
 import { formatDate } from '../lib/format'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
-/** 내 관심단지 목록. 로그인 확인은 RequireLogin이 한다 (AppRoutes) */
+/** 내 집 카드와 관심단지 목록. 로그인 확인은 RequireLogin이 한다 (AppRoutes) */
 export function WatchlistPage() {
   useDocumentTitle('관심단지')
   const watchlist = useQuery(watchlistQuery)
+  const targets = useQuery(targetsQuery)
+
+  let homeCard
+  if (targets.isError) {
+    homeCard = <ErrorState error={targets.error} onRetry={() => targets.refetch()} />
+  } else if (targets.data === undefined) {
+    homeCard = <Loading label="내 집 불러오는 중" />
+  } else {
+    homeCard = <HomeCard home={targets.data.home} />
+  }
 
   let body
   if (watchlist.isError) {
@@ -47,6 +58,7 @@ export function WatchlistPage() {
           </span>
         )}
       </div>
+      {homeCard}
       {body}
     </div>
   )
