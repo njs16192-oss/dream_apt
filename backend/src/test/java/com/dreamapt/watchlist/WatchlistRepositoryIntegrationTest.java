@@ -120,27 +120,12 @@ class WatchlistRepositoryIntegrationTest {
     }
 
     @Test
-    void 최근_거래일은_유효하고_일괄이_아닌_거래_중_가장_늦은_계약일이다() {
-        rows.trade(HELIO, LocalDate.of(2026, 9, 1)).insert();
-        rows.trade(HELIO, LocalDate.of(2026, 10, 1)).insert();
-        rows.trade(HELIO, LocalDate.of(2026, 10, 20)).cancelled().insert();
-        rows.trade(HELIO, LocalDate.of(2026, 10, 21)).missing().insert();
-        rows.trades(HELIO, LocalDate.of(2026, 10, 22), 10, 90_000); // 같은 날 10건 → 일괄 거래
-        repository.add(me, HELIO, null);
-
-        assertThat(repository.findAll(me)).singleElement()
-                .extracting(WatchlistItem::lastDealDate).isEqualTo(LocalDate.of(2026, 10, 1));
-    }
-
-    @Test
-    void 거래가_없는_단지도_목록에_나오고_최근_거래일은_null이다() {
+    void 유효_거래가_없는_단지도_목록에_나온다() {
         rows.trade(PARK, LocalDate.of(2026, 10, 1)).cancelled().insert(); // 해제 거래만 있는 단지
         addAt(me, HELIO, "2026-11-01T10:00:00+09:00");
         addAt(me, PARK, "2026-11-02T10:00:00+09:00");
 
-        assertThat(repository.findAll(me))
-                .extracting(WatchlistItem::aptSeq, WatchlistItem::lastDealDate)
-                .containsExactly(tuple(PARK, null), tuple(HELIO, null));
+        assertThat(repository.findAll(me)).extracting(WatchlistItem::aptSeq).containsExactly(PARK, HELIO);
     }
 
     @Test

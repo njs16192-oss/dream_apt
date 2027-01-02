@@ -13,7 +13,7 @@ const ME = { id: 1, email: 'user@example.com', role: 'USER' }
 const WATCHLIST = '/api/me/watchlist'
 
 function item(aptSeq: string): Schemas['WatchlistItem'] {
-  return { aptSeq, name: '단지', sggCd: '11710', sggName: '송파구', areaGroup: null, lastDealDate: null, addedAt: '2026-11-01T10:00:00Z' }
+  return { aptSeq, name: '단지', sggCd: '11710', sggName: '송파구', areaGroup: null, addedAt: '2026-11-01T10:00:00Z' }
 }
 
 const button = () => screen.getByRole('button', { name: '관심단지' })
