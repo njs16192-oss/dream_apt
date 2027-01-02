@@ -54,7 +54,6 @@ function setup(
   let home = initial
   const server = mockApi({
     'GET /api/me': { body: { id: 1, email: 'user@example.com', role: 'USER' } },
-    '/api/me/watchlist': { body: [] },
     [TARGETS]: () => ({ body: { baseDate: '2026-10-25', provisionalFrom: '2026-09', home, targets: [] } }),
     [`PUT ${HOME}`]: async (_url, request) => {
       const { aptSeq, areaGroup } = JSON.parse(await request.clone().text())

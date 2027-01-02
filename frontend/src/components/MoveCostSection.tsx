@@ -5,6 +5,7 @@ import type { Schemas } from '../api/client'
 import { moveEstimateQuery, type MoveAmounts } from '../api/queries'
 import { formatManwon } from '../lib/format'
 import { homeParam, parseSimulatorParams, type SimulatorHome } from '../lib/simulatorParams'
+import { estimateNotes } from '../lib/target'
 import { AmountField } from './AmountField'
 import { ErrorState } from './ErrorState'
 import { Loading } from './Loading'
@@ -102,13 +103,7 @@ function PriceField({ home, label, value, name, setAmount }: FieldProps & { home
   )
 }
 
-function estimateText({ amount, months, count, fewTrades, provisional }: Schemas['PriceEstimate']): string {
-  return [
-    `예상가 ${formatManwon(amount)}`,
-    `최근 ${months}개월 ${count}건의 중앙값`,
-    fewTrades && '거래 적음',
-    provisional && '집계 중인 거래 포함',
-  ]
-    .filter(Boolean)
-    .join(' · ')
+function estimateText(estimate: Schemas['PriceEstimate']): string {
+  const { amount, months, count } = estimate
+  return [`예상가 ${formatManwon(amount)}`, `최근 ${months}개월 ${count}건의 중앙값`, ...estimateNotes(estimate)].join(' · ')
 }

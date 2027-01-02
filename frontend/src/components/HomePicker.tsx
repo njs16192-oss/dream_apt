@@ -1,9 +1,9 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useId, type ReactNode } from 'react'
 import type { Schemas } from '../api/client'
-import { formatArea } from '../lib/format'
 import type { SimulatorHome } from '../lib/simulatorParams'
 import { useComplexSearch } from '../lib/useComplexSearch'
+import { AreaSelect } from './AreaSelect'
 import { ComplexCombobox } from './ComplexCombobox'
 import { ErrorState } from './ErrorState'
 import { Loading } from './Loading'
@@ -23,7 +23,6 @@ type Props = {
 
 /**
  * 집 하나 고르기: 단지 검색 + 면적 선택. 고른 값은 부모에 있다 (시뮬레이터는 URL, 내 집 카드는 state).
- * 면적이 없거나 단지에 없는 값이면 "면적을 고르세요"로 둔다. 첫 면적을 고른 것처럼 보이지 않게.
  * 검색창은 고른 뒤에도 그대로 두어 언제든 다른 단지로 바꿀 수 있다.
  */
 export function HomePicker({ title, home, detail, onChange, description, children }: Props) {
@@ -57,7 +56,6 @@ export function HomePicker({ title, home, detail, onChange, description, childre
 type SelectedHomeProps = Pick<Props, 'title' | 'detail' | 'onChange'> & { home: SimulatorHome }
 
 function SelectedHome({ title, home, detail, onChange }: SelectedHomeProps) {
-  const areaId = useId()
   if (detail.isError) {
     return (
       <ErrorState
@@ -71,7 +69,6 @@ function SelectedHome({ title, home, detail, onChange }: SelectedHomeProps) {
   if (detail.data === undefined) return <Loading label="단지 불러오는 중" />
 
   const { name, sggName, umdName, buildYear, areaGroups } = detail.data
-  const hasArea = areaGroups.some((group) => group.areaGroup === home.areaGroup)
   const details = [[sggName, umdName].filter(Boolean).join(' '), buildYear !== null && `${buildYear}년 준공`]
   return (
     <div className="space-y-2">
@@ -82,28 +79,12 @@ function SelectedHome({ title, home, detail, onChange }: SelectedHomeProps) {
       {areaGroups.length === 0 ? (
         <p className="text-sm text-slate-600">거래 기록이 없어 비교할 수 없어요. 다른 단지를 골라 주세요.</p>
       ) : (
-        <div>
-          <label htmlFor={areaId} className="sr-only">
-            {title} 면적
-          </label>
-          <select
-            id={areaId}
-            value={hasArea ? home.areaGroup! : ''}
-            onChange={(event) => onChange({ aptSeq: home.aptSeq, areaGroup: Number(event.target.value) })}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base"
-          >
-            {!hasArea && (
-              <option value="" disabled>
-                면적을 고르세요
-              </option>
-            )}
-            {areaGroups.map((group) => (
-              <option key={group.areaGroup} value={group.areaGroup}>
-                {formatArea(group.areaGroup)} · 거래 {group.tradeCount.toLocaleString('ko-KR')}건
-              </option>
-            ))}
-          </select>
-        </div>
+        <AreaSelect
+          label={`${title} 면적`}
+          areaGroups={areaGroups}
+          value={home.areaGroup}
+          onChange={(areaGroup) => onChange({ aptSeq: home.aptSeq, areaGroup })}
+        />
       )}
     </div>
   )

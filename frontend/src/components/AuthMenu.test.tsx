@@ -133,7 +133,9 @@ describe('헤더에서 로그아웃', () => {
     document.cookie = 'XSRF-TOKEN=t; path=/'
     mockApi({
       'GET /api/me': { body: ME },
-      'GET /api/me/watchlist': { body: [] },
+      'GET /api/me/targets': {
+        body: { baseDate: '2026-10-25', provisionalFrom: '2026-09', home: null, targets: [] },
+      },
       'POST /api/auth/logout': { status: 204 },
       '/api/regions': { body: [] },
     })
@@ -175,7 +177,9 @@ describe('헤더에서 로그아웃', () => {
     document.cookie = 'XSRF-TOKEN=t; path=/'
     mockApi({
       'GET /api/me': { body: ME },
-      'GET /api/me/watchlist': { body: [] },
+      'GET /api/me/targets': {
+        body: { baseDate: '2026-10-25', provisionalFrom: '2026-09', home: null, targets: [] },
+      },
       'POST /api/auth/logout': { status: 500, body: { status: 500 } },
     })
     renderWithProviders(<AppRoutes />, { route: '/watchlist' })

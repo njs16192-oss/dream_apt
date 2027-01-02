@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '../api/client'
@@ -99,6 +99,17 @@ describe('WatchButton 추가·해제', () => {
     return mockApi({
       'GET /api/me': { body: ME },
       [`GET ${WATCHLIST}`]: () => ({ body: list }),
+      // 관심단지 화면이 쓰는 비교 목록. 같은 목록에서 만든다
+      'GET /api/me/targets': () => ({
+        body: {
+          baseDate: '2026-10-25',
+          provisionalFrom: '2026-09',
+          home: null,
+          targets: list.map(({ aptSeq, name, sggName, areaGroup }) => ({
+            aptSeq, name, sggName, areaGroup, estimate: null, gap: null, yearAgoGap: null, gapChange: null,
+          })),
+        },
+      }),
       [`PUT ${ITEM}`]:
         put ??
         (() => {
@@ -204,10 +215,12 @@ describe('WatchButton 추가·해제', () => {
     expect(server.callsTo('PUT', ITEM)[0].body).toBe('')
   })
 
-  it('추가한 뒤 관심단지 화면으로 가면 목록에 보인다', async () => {
+  it('관심단지 화면을 본 뒤 추가하고 돌아가면 목록에 보인다 (받아 둔 비교 목록도 새로 받는다)', async () => {
     setupServer()
-    renderWithProviders(<AppRoutes />, { route: ROUTE })
+    renderWithProviders(<AppRoutes />, { entries: [ROUTE, '/watchlist'] })
     const main = within(screen.getByRole('main'))
+    expect(await main.findByText('1 / 50')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('history-back'))
     const watch = () => main.getByRole('button', { name: '관심단지' })
     await vi.waitFor(() => expect(watch()).toBeEnabled())
 
