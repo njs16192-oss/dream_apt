@@ -114,6 +114,18 @@ class SimulatorEstimateIntegrationTest {
             assertThat(helioEstimate()).isEqualTo(new PriceEstimate(100_000, 12, 1, true, false));
         }
 
+        /** SQL은 1년 전 6개월(2025-04-26 ~ 10-25)도 함께 읽는다. 그 거래가 예상가에 섞이면 안 된다 */
+        @Test
+        void 십이개월로_넓혀도_1년_전_거래는_섞이지_않는다() {
+            sale(HELIO, LocalDate.of(2026, 1, 1), 100_000);
+            sale(HELIO, LocalDate.of(2026, 1, 2), 110_000);
+            for (int day = 1; day <= 5; day++) {
+                sale(HELIO, LocalDate.of(2025, 9, day), 10_000);
+            }
+
+            assertThat(helioEstimate()).isEqualTo(new PriceEstimate(105_000, 12, 2, true, false));
+        }
+
         @Test
         void 기준일_계약까지_들어간다() {
             sale(HELIO, LocalDate.of(2026, 10, 25), 100_000);
