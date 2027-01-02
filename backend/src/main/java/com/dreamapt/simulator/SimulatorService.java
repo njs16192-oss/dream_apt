@@ -3,6 +3,7 @@ package com.dreamapt.simulator;
 import java.time.Clock;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.stereotype.Service;
 
@@ -19,9 +20,6 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class SimulatorService {
-
-    /** 최근 6개월 거래가 이보다 적으면 12개월로 넓힌다 (ADR 013 ②) */
-    static final int MIN_TRADES = 3;
 
     private final SimulatorQueryRepository repository;
     private final ComplexQueryRepository complexRepository;
@@ -52,26 +50,14 @@ public class SimulatorService {
         GapHome fromHome = findHome(from);
         GapHome toHome = findHome(to);
         ReportingPeriod period = ReportingPeriod.of(clock);
-        EstimateHome fromPriced = withPrice(fromHome, estimate(from, period), budget.fromPrice());
-        EstimateHome toPriced = withPrice(toHome, estimate(to, period), budget.toPrice());
+        Map<HomeRef, RecentPrices> prices = repository.findRecentPrices(List.of(from, to), period.baseDate(),
+                period.provisionalFrom().atDay(1));
+        EstimateHome fromPriced = withPrice(fromHome, PriceEstimate.of(prices.get(from)), budget.fromPrice());
+        EstimateHome toPriced = withPrice(toHome, PriceEstimate.of(prices.get(to)), budget.toPrice());
         MoveCost cost = fromPriced.price() == null || toPriced.price() == null ? null
                 : MoveCostCalculator.calculate(new MoveCostInput(fromPriced.price(), toPriced.price(), to.areaGroup(),
                         budget.fromLoan(), budget.cash(), budget.loan()));
         return new MoveEstimate(period.baseDate(), period.provisionalFrom(), fromPriced, toPriced, cost);
-    }
-
-    /** 최근 6개월 중앙값. 3건 미만이면 12개월로 넓히고, 그래도 거래가 없으면 null */
-    private PriceEstimate estimate(HomeRef home, ReportingPeriod period) {
-        RecentPrices recent = repository.findRecentPrices(home, period.baseDate(), period.provisionalFrom().atDay(1));
-        // 집계 중인 달은 늘 최근 6개월 안이라, 어느 기간을 쓰든 집계 중 거래 수는 같다
-        boolean provisional = recent.provisionalCount() > 0;
-        if (recent.count6() >= MIN_TRADES) {
-            return new PriceEstimate(recent.median6(), 6, recent.count6(), false, provisional);
-        }
-        if (recent.count12() == 0) {
-            return null;
-        }
-        return new PriceEstimate(recent.median12(), 12, recent.count12(), true, provisional);
     }
 
     private static EstimateHome withPrice(GapHome home, PriceEstimate estimate, Integer inputPrice) {

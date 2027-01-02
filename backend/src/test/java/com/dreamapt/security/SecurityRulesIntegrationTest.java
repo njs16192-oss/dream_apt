@@ -94,6 +94,8 @@ class SecurityRulesIntegrationTest {
             "GET,    /api/me/home,                  401,  pass, pass",
             "PUT,    /api/me/home,                  401,  pass, pass",
             "DELETE, /api/me/home,                  401,  pass, pass",
+            // 목표 비교도 로그인. 조회만 있다
+            "GET,    /api/me/targets,               401,  pass, pass",
             // 관리 API는 ADMIN만
             "POST,   /api/admin/geocode,            401,  403,  pass",
             "POST,   /api/admin/collect,            401,  403,  pass",

@@ -4,7 +4,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -44,26 +47,38 @@ public class SimulatorQueryRepository {
             ORDER BY 1
             """;
 
-    // 집 하나의 최근 6개월·12개월 중앙값과 건수 (ADR 013 ②)
-    // 입력: :aptSeq, :areaGroup, :baseDate(기준일, 이날 계약까지),
-    //       :after6·:after12(기준일의 6·12개월 전, 이날보다 늦은 계약부터), :provisionalFrom(집계 중인 첫 달의 1일)
-    // 출력 (거래가 없어도 항상 한 줄):
-    //   median6, median12   int   중앙값, 거래가 없으면 null. 반올림은 여기서만 한다 (ADR 007 ④)
-    //   count6, count12           거래 수
-    //   provisional_count         계약일이 provisionalFrom 이후(그날 포함)인 거래 수
+    // 여러 집의 최근 6개월·12개월과 1년 전 6개월의 중앙값과 건수 (ADR 013 ②⑧)
+    // 입력: :aptSeqs(text 배열), :areaGroups(int 배열). 같은 자리끼리 집 하나다. unnest(배열1, 배열2)로 표처럼 편다
+    //       :baseDate(기준일, 이날 계약까지),
+    //       :after6·:after12·:after18(기준일의 6·12·18개월 전, 이날보다 늦은 계약부터), :provisionalFrom(집계 중인 첫 달의 1일)
+    // 출력 (거래가 없는 집도 한 줄씩, 순서는 상관없다):
+    //   apt_seq, area_group            입력한 집 그대로
+    //   median6, median12      int     최근 6개월·12개월 중앙값, 거래가 없으면 null. 반올림은 여기서만 한다 (ADR 007 ④)
+    //   count6, count12                최근 6개월·12개월 거래 수. 12개월 값에 그보다 오래된 거래가 섞이면 안 된다
+    //   provisional_count              계약일이 provisionalFrom 이후(그날 포함)인 거래 수
+    //   year_ago_median        int     after18보다 늦고 after12까지(그날 포함)인 거래의 중앙값, 없으면 null
+    //   year_ago_count                 같은 기간의 거래 수
     private static final String RECENT_PRICES = """
-        SELECT ROUND((percentile_cont(0.5) WITHIN GROUP (ORDER BY deal_amount)
-                      FILTER (WHERE deal_date > :after6))::numeric)::int AS median6,
-               count(*) FILTER (WHERE deal_date > :after6) AS count6,
-               ROUND((percentile_cont(0.5) WITHIN GROUP (ORDER BY deal_amount))::numeric)::int AS median12,
-               count(*) AS count12,
-               count(*) FILTER (WHERE deal_date >= :provisionalFrom) AS provisional_count
-        FROM valid_apt_trade
-        WHERE apt_seq = :aptSeq
-          AND area_group = :areaGroup
-          AND NOT is_bulk
-          AND deal_date > :after12
-          AND deal_date <= :baseDate
+        SELECT h.apt_seq, h.area_group, p.*
+        FROM unnest(:aptSeqs::text[], :areaGroups::int[]) AS h(apt_seq, area_group)
+        CROSS JOIN LATERAL (
+                SELECT ROUND((percentile_cont(0.5) WITHIN GROUP (ORDER BY deal_amount)
+                        FILTER (WHERE deal_date > :after6))::numeric)::int AS median6,
+                count(*) FILTER (WHERE deal_date > :after6) AS count6,
+                ROUND((percentile_cont(0.5) WITHIN GROUP (ORDER BY deal_amount)
+                        FILTER (WHERE deal_date > :after12))::numeric)::int AS median12,
+                count(*) FILTER (WHERE deal_date > :after12) AS count12,
+                count(*) FILTER (WHERE deal_date >= :provisionalFrom) AS provisional_count,
+                ROUND((percentile_cont(0.5) WITHIN GROUP (ORDER BY deal_amount)
+                        FILTER (WHERE deal_date <= :after12))::numeric)::int AS year_ago_median,
+                count(*) FILTER (WHERE deal_date <= :after12) AS year_ago_count
+                FROM valid_apt_trade
+                WHERE apt_seq = h.apt_seq
+                AND area_group = h.area_group
+                AND NOT is_bulk
+                AND deal_date > :after18
+                AND deal_date <= :baseDate
+        ) p
         """;
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -85,24 +100,33 @@ public class SimulatorQueryRepository {
     }
 
     /**
-     * 기준일까지 최근 6개월·12개월의 중앙값과 건수.
+     * 기준일까지 최근 6개월·12개월과 1년 전 6개월의 중앙값과 건수. 거래가 없는 집도 들어 있다.
      *
      * @param provisionalFrom 집계 중인 첫 달의 1일
      */
-    public RecentPrices findRecentPrices(HomeRef home, LocalDate baseDate, LocalDate provisionalFrom) {
+    public Map<HomeRef, RecentPrices> findRecentPrices(Collection<HomeRef> homes, LocalDate baseDate,
+            LocalDate provisionalFrom) {
+        List<HomeRef> distinct = homes.stream().distinct().toList();
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("aptSeq", home.aptSeq())
-                .addValue("areaGroup", home.areaGroup())
+                .addValue("aptSeqs", distinct.stream().map(HomeRef::aptSeq).toArray(String[]::new))
+                .addValue("areaGroups", distinct.stream().map(HomeRef::areaGroup).toArray(Integer[]::new))
                 .addValue("baseDate", baseDate)
                 .addValue("after6", baseDate.minusMonths(6))
                 .addValue("after12", baseDate.minusMonths(12))
+                .addValue("after18", baseDate.minusMonths(18))
                 .addValue("provisionalFrom", provisionalFrom);
-        return jdbc.queryForObject(RECENT_PRICES, params, (rs, i) -> new RecentPrices(
-                getInteger(rs, "median6"),
-                rs.getInt("count6"),
-                getInteger(rs, "median12"),
-                rs.getInt("count12"),
-                rs.getInt("provisional_count")));
+        Map<HomeRef, RecentPrices> result = new HashMap<>();
+        jdbc.query(RECENT_PRICES, params, rs -> {
+            result.put(new HomeRef(rs.getString("apt_seq"), rs.getInt("area_group")), new RecentPrices(
+                    getInteger(rs, "median6"),
+                    rs.getInt("count6"),
+                    getInteger(rs, "median12"),
+                    rs.getInt("count12"),
+                    rs.getInt("provisional_count"),
+                    getInteger(rs, "year_ago_median"),
+                    rs.getInt("year_ago_count")));
+        });
+        return result;
     }
 
     private static Integer getInteger(ResultSet rs, String column) throws SQLException {
@@ -110,8 +134,12 @@ public class SimulatorQueryRepository {
         return rs.wasNull() ? null : value;
     }
 
-    /** 최근 6개월·12개월의 중앙값(거래가 없으면 null)과 건수. 어느 기간을 쓸지는 서비스에서 정한다 */
-    public record RecentPrices(Integer median6, int count6, Integer median12, int count12, int provisionalCount) {
+    /**
+     * 최근 6개월·12개월과 1년 전 6개월의 중앙값(거래가 없으면 null)과 건수. 어느 기간을 쓸지는 PriceEstimate.of가 정한다.
+     * 1년 전 6개월은 12개월보다 오래된 거래라 median12·count12에는 들어가지 않는다
+     */
+    public record RecentPrices(Integer median6, int count6, Integer median12, int count12, int provisionalCount,
+            Integer yearAgoMedian, int yearAgoCount) {
     }
 
     /** 한 분기의 두 집 중앙값·건수. 차이와 집계 중 여부는 서비스에서 정한다 */
